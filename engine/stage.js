@@ -53,7 +53,7 @@ export class Stage extends EventTarget {
   }
 
   stepCount(index) {
-    return this.sections[index] ? stepsOf(this.sections[index]).length : 0;
+    return this.sections[index] ? stepLevels(this.sections[index]).levels.length : 0;
   }
 
   // index < 0 or beyond the deck shows an empty stage (used for "end of deck").
@@ -100,11 +100,19 @@ export class Stage extends EventTarget {
   }
 }
 
+let cloneCounter = 0;
+
 // Clones a slide template and adds the brand chrome (logo, footer, number).
+// keepScripts marks the primary copy of a slide. Secondary copies (previews,
+// overview) drop scripts and rename internally referenced ids, so SVG
+// url(#gradient) / href="#symbol" keep pointing at their own copy.
 export function buildSlide(slide, deck, { keepScripts = false } = {}) {
   const section = slide.template.cloneNode(true);
   section.dataset.index = String(slide.index);
-  if (!keepScripts) section.querySelectorAll('script').forEach((s) => s.remove());
+  if (!keepScripts) {
+    section.querySelectorAll('script').forEach((s) => s.remove());
+    isolateReferencedIds(section, `c${++cloneCounter}-`);
+  }
 
   if (section.dataset.chrome !== 'none') {
     const { logo, footer, slideNumbers } = deck.branding;
@@ -135,17 +143,56 @@ export function buildSlide(slide, deck, { keepScripts = false } = {}) {
   return section;
 }
 
-export function stepsOf(section) {
-  const steps = [...section.querySelectorAll('.step')];
-  // Stable sort: data-step orders explicitly, otherwise document order.
-  return steps
-    .map((el, i) => ({ el, i, order: Number(el.dataset.step) || 0 }))
-    .sort((a, b) => a.order - b.order || a.i - b.i)
-    .map((s) => s.el);
+// Steps: each .step gets a click number. data-step="N" sets it explicitly
+// (several elements with the same N appear together); unnumbered steps are
+// numbered 1, 2, 3… in document order.
+//   <li class="step">A</li> <li class="step">B</li>                → A on click 1, B on click 2
+//   <li class="step" data-step="2">A</li> <li class="step">B</li>  → B on click 1, A on click 2
+function stepLevels(section) {
+  let auto = 0;
+  const entries = [...section.querySelectorAll('.step')].map((el) => {
+    const n = Number.parseInt(el.dataset.step, 10);
+    return { el, n: n > 0 ? n : ++auto };
+  });
+  const levels = [...new Set(entries.map((e) => e.n))].sort((a, b) => a - b);
+  return { entries, levels };
 }
 
 function applySteps(section, step) {
-  stepsOf(section).forEach((el, i) => el.classList.toggle('step-visible', i < step));
+  const { entries, levels } = stepLevels(section);
+  const upTo = step > 0 ? levels[Math.min(step, levels.length) - 1] : 0;
+  for (const { el, n } of entries) el.classList.toggle('step-visible', n <= upTo);
+}
+
+const URL_REF = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
+
+function isolateReferencedIds(section, prefix) {
+  const ids = new Set([...section.querySelectorAll('[id]')].map((el) => el.id));
+  if (!ids.size) return;
+  const nodes = [section, ...section.querySelectorAll('*')];
+  const isHref = (name) => name === 'href' || name === 'xlink:href';
+
+  const referenced = new Set();
+  for (const node of nodes) {
+    for (const attr of node.attributes) {
+      for (const m of attr.value.matchAll(URL_REF)) if (ids.has(m[2])) referenced.add(m[2]);
+      if (isHref(attr.name) && attr.value.startsWith('#') && ids.has(attr.value.slice(1))) referenced.add(attr.value.slice(1));
+    }
+    if (node.localName === 'style') for (const m of node.textContent.matchAll(URL_REF)) if (ids.has(m[2])) referenced.add(m[2]);
+  }
+  if (!referenced.size) return;
+
+  const fixUrls = (text) => text.replace(URL_REF, (all, q, id) => (referenced.has(id) ? `url(${q}#${prefix}${id}${q})` : all));
+  for (const node of nodes) {
+    if (referenced.has(node.id)) node.id = prefix + node.id;
+    for (const attr of [...node.attributes]) {
+      if (attr.name === 'id') continue;
+      let value = fixUrls(attr.value);
+      if (isHref(attr.name) && value.startsWith('#') && referenced.has(value.slice(1))) value = `#${prefix}${value.slice(1)}`;
+      if (value !== attr.value) node.setAttribute(attr.name, value);
+    }
+    if (node.localName === 'style') node.textContent = fixUrls(node.textContent);
+  }
 }
 
 // Scripts inserted via innerHTML/cloneNode never run, so recreate them.

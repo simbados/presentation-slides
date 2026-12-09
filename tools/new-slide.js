@@ -17,11 +17,17 @@ const LAYOUTS = ['title', 'section', 'statement', 'quote', 'split', 'image', 'co
 
 function parseArgs(argv) {
   const args = { title: null, layout: null, after: null };
+  const value = (i, flag) => {
+    const v = argv[i];
+    if (v == null || v.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return v;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--layout') args.layout = argv[++i];
-    else if (a === '--after') args.after = argv[++i];
+    if (a === '--layout') args.layout = value(++i, a);
+    else if (a === '--after') args.after = value(++i, a);
     else if (a === '-h' || a === '--help') args.help = true;
+    else if (a.startsWith('-')) throw new Error(`Unknown option: ${a}`);
     else if (!args.title) args.title = a;
     else throw new Error(`Unexpected argument: ${a}`);
   }
@@ -65,15 +71,7 @@ async function main() {
   const rel = `slides/${number}-${slug}.html`;
   const file = path.join(ROOT, rel);
 
-  const template = await fsp.readFile(path.join(ROOT, 'templates/slide.html'), 'utf8');
-  const html = template
-    .replace(/<!--[\s\S]*?-->\s*/, '') // drop the instructions comment
-    .replaceAll('{{LAYOUT}}', args.layout ? `layout-${args.layout}` : '')
-    .replaceAll('{{TITLE}}', escapeHtml(args.title))
-    .replaceAll('{{SLUG}}', slug)
-    .replace('class="slide "', 'class="slide"');
-  await fsp.writeFile(file, html, { flag: 'wx' });
-
+  // Validate the insertion point before creating any file.
   const srcOf = (s) => (typeof s === 'string' ? s : s?.src);
   let insertAt = deck.slides.length;
   if (args.after) {
@@ -81,6 +79,16 @@ async function main() {
     if (i === -1) throw new Error(`--after: ${args.after} is not in deck.json`);
     insertAt = i + 1;
   }
+
+  const template = await fsp.readFile(path.join(ROOT, 'templates/slide.html'), 'utf8');
+  const html = template
+    .replace(/<!--[\s\S]*?-->\s*/, '') // drop the instructions comment
+    .replaceAll('{{LAYOUT}}', args.layout ? `layout-${args.layout}` : '')
+    // Function replacements: a title containing "$&" or "$'" must be inserted literally.
+    .replaceAll('{{TITLE}}', () => escapeHtml(args.title))
+    .replaceAll('{{SLUG}}', () => slug)
+    .replace('class="slide "', 'class="slide"');
+  await fsp.writeFile(file, html, { flag: 'wx' });
   deck.slides.splice(insertAt, 0, rel);
   await fsp.writeFile(deckPath, JSON.stringify(deck, null, 2) + '\n');
   console.log(rel);

@@ -54,8 +54,8 @@ async function main() {
   }
 
   render();
-  nav.addEventListener('change', () => {
-    timer.autoStart();
+  nav.addEventListener('change', (e) => {
+    if (!e.detail?.sync) timer.autoStart();
     render();
   });
 

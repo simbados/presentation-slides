@@ -51,7 +51,7 @@
   --chrome-inset-x: 64px;
   --chrome-inset-y: 40px;
   --chrome-fs: 22px;
-  --chrome-color: var(--color-muted);
+  /* --chrome-color: optional override; defaults to the slide's own --color-muted */
   --logo-h: 48px;
   --logo-position-top: auto; /* set to e.g. 40px and --logo-position-bottom: auto to move the logo up */
   --logo-position-bottom: var(--chrome-inset-y);
@@ -310,7 +310,16 @@
   --color-code-bg: #1c2029;
   --color-code-fg: #e6e9ef;
 }
-.slide.bg-primary { --color-bg: var(--color-primary); --color-fg: var(--color-on-primary); --color-muted: color-mix(in srgb, var(--color-on-primary) 75%, transparent); }
+/* On a primary background, primary-colored accents would vanish: use the foreground. */
+.slide.bg-primary {
+  --color-bg: var(--color-primary);
+  --color-fg: var(--color-on-primary);
+  --color-muted: color-mix(in srgb, var(--color-on-primary) 75%, transparent);
+}
+.slide.bg-primary :is(a, .eyebrow, .kpi, .primary),
+.slide.bg-primary li::marker { color: inherit; }
+.slide.bg-primary .badge { background: var(--color-on-primary); color: var(--color-primary); }
+.slide.bg-primary blockquote::before { color: inherit; }
 
 /* ---- Steps (incremental reveal) ------------------------------------------ */
 
@@ -326,7 +335,7 @@
   pointer-events: none;
   font-family: var(--font-body);
   font-size: var(--chrome-fs);
-  color: var(--chrome-color);
+  color: var(--chrome-color, var(--color-muted));
 }
 .slide-logo {
   position: absolute;

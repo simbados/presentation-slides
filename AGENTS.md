@@ -110,7 +110,9 @@ Tokens you can use in inline styles: `--color-{bg,fg,muted,primary,on-primary,se
 ## Steps (incremental reveal)
 
 Add `class="step"` to elements that should appear one click at a time, in document
-order. To change the order, use `data-step="2"`.
+order. `data-step="N"` puts an element on click N, and elements with the same N
+appear together. Steps without a number are numbered 1, 2, 3… in document order, so
+for full control either number every step on a slide or none of them.
 
 ## Notes and comments: context for the presenter
 

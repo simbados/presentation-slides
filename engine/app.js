@@ -45,10 +45,17 @@ async function main() {
 
   window.addEventListener('keydown', (e) => {
     if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (overview.handleKey(e)) return e.preventDefault();
-    if (!help.hidden && (e.key === 'Escape' || e.key === '?')) {
-      help.hidden = true;
-      return e.preventDefault();
+    if (!help.hidden) {
+      if (e.key === 'Escape' || e.key === '?') {
+        help.hidden = true;
+        e.preventDefault();
+      }
+      return;
+    }
+    if (overview.isOpen) {
+      // The overview is modal: only its own keys work, nothing navigates behind it.
+      if (overview.handleKey(e) || e.key !== 'Tab') e.preventDefault();
+      return;
     }
     switch (e.key) {
       case 'ArrowRight':
@@ -70,8 +77,6 @@ async function main() {
         break;
       case 'o':
       case 'O':
-      case 'Escape':
-        if (e.key === 'Escape' && !overview.isOpen) return;
         overview.open(nav.index);
         break;
       case 'p':
@@ -107,9 +112,12 @@ async function main() {
   }
 }
 
+let presenterWindow = null;
 function openPresenter() {
-  const win = window.open(`presenter.html${location.hash}`, 'deck-presenter', 'width=1280,height=800');
-  if (!win) toast('Pop-up blocked: allow pop-ups or open presenter.html manually.');
+  // Re-opening a named window would reload it and reset its timer, so just focus it.
+  if (presenterWindow && !presenterWindow.closed) return presenterWindow.focus();
+  presenterWindow = window.open(`presenter.html${location.hash}`, 'deck-presenter', 'width=1280,height=800');
+  if (!presenterWindow) toast('Pop-up blocked: allow pop-ups or open presenter.html manually.');
 }
 
 function toggleFullscreen() {

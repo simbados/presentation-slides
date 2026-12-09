@@ -333,7 +333,8 @@ body.blackout .stage { visibility: hidden; }
 
 @media print {
   html,
-  body { height: auto; overflow: visible; background: none; display: block; }
+  body,
+  body.view-audience { height: auto; overflow: visible; background: none; display: block; }
   .comments-panel,
   .overview,
   .help-overlay,

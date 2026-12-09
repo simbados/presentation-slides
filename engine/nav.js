@@ -8,7 +8,8 @@
 //   nav.addEventListener('change', () => stage.show(nav.index, nav.step));
 //   nav.next();
 
-const CHANNEL = 'deck-sync';
+// Scoped to the deck's folder so different decks on one origin don't sync.
+const CHANNEL = `deck-sync:${location.pathname.replace(/[^/]*$/, '')}`;
 
 export class Navigator extends EventTarget {
   constructor(total, stepCount, { useHash = true } = {}) {
@@ -31,15 +32,17 @@ export class Navigator extends EventTarget {
     this.channel = 'BroadcastChannel' in window ? new BroadcastChannel(CHANNEL) : null;
     if (this.channel) {
       this.channel.onmessage = ({ data }) => {
-        if (data?.type === 'state') this.goto(data.index, data.step, { broadcast: false });
-        if (data?.type === 'hello') this.broadcast();
+        if (data?.type === 'state') this.goto(data.index, data.step, { broadcast: false, sync: Boolean(data.sync) });
+        if (data?.type === 'hello') this.broadcast({ sync: true });
       };
       // Ask other open windows where they are, so a newly opened view joins in.
       this.channel.postMessage({ type: 'hello' });
     }
   }
 
-  goto(index, step = 0, { broadcast = true } = {}) {
+  // The 'change' event's detail.sync is true when a newly opened window is
+  // only catching up with the others (not a real move by the presenter).
+  goto(index, step = 0, { broadcast = true, sync = false } = {}) {
     if (!Number.isFinite(index) || this.total === 0) return;
     index = clamp(Math.trunc(index), 0, this.total - 1);
     step = clamp(Math.trunc(step) || 0, 0, this.stepCount(index));
@@ -47,7 +50,7 @@ export class Navigator extends EventTarget {
     this.index = index;
     this.step = step;
     if (this.useHash) history.replaceState(null, '', `#/${index + 1}`);
-    this.dispatchEvent(new Event('change'));
+    this.dispatchEvent(new CustomEvent('change', { detail: { sync } }));
     if (broadcast) this.broadcast();
   }
 
@@ -68,8 +71,8 @@ export class Navigator extends EventTarget {
     return null;
   }
 
-  broadcast() {
-    this.channel?.postMessage({ type: 'state', index: this.index, step: this.step });
+  broadcast({ sync = false } = {}) {
+    this.channel?.postMessage({ type: 'state', index: this.index, step: this.step, sync });
   }
 }
 

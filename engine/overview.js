@@ -46,6 +46,11 @@ export class Overview {
       label.textContent = `${index + 1}. ${slide.title}`;
       thumb.append(canvas, label);
       thumb.addEventListener('click', () => this.choose(index));
+      // Keep keyboard state in sync when focus moves with Tab or the mouse.
+      thumb.addEventListener('focus', () => {
+        this.focusIndex = index;
+        this.thumbs?.forEach((t, i) => t.classList.toggle('current', i === index));
+      });
       this.grid.append(thumb);
       return thumb;
     });

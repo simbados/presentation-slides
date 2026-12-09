@@ -204,7 +204,9 @@ export class CommentLayer {
     this.renderPanel();
   }
 
-  // Where a comment's marker goes, in slide coordinates (or null).
+  // Where a comment's marker goes, in slide coordinates.
+  // Returns null for whole-slide comments, and { orphan: true, x: null } when
+  // the anchor element is gone and there is no fallback position.
   positionFor(comment) {
     const section = this.stage.activeSection;
     if (!section || !comment.anchor) return null;
@@ -219,6 +221,7 @@ export class CommentLayer {
       const y = comment.anchor.y * height;
       return { x, y, rect: null, orphan: Boolean(comment.anchor.selector) };
     }
+    if (comment.anchor.selector) return { x: null, y: null, rect: null, orphan: true };
     return null;
   }
 
@@ -229,7 +232,7 @@ export class CommentLayer {
     const { width, height } = this.deck.size;
     for (const comment of this.commentsForCurrent()) {
       const pos = this.positionFor(comment);
-      if (!pos) continue;
+      if (!pos || pos.x == null) continue;
       const marker = document.createElement('button');
       marker.type = 'button';
       marker.className = `comment-marker source-${comment.source}`;
@@ -238,7 +241,7 @@ export class CommentLayer {
       marker.title = comment.source === 'agent' ? 'Agent comment' : 'Your comment';
       marker.style.left = `${Math.min(Math.max(pos.x, 24), width - 24)}px`;
       marker.style.top = `${Math.min(Math.max(pos.y, 24), height - 24)}px`;
-      marker.addEventListener('mouseenter', () => this.showHighlight(pos.rect));
+      marker.addEventListener('mouseenter', () => this.showHighlight(this.positionFor(comment)?.rect));
       marker.addEventListener('mouseleave', () => this.hideHighlight());
       marker.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -273,9 +276,10 @@ export class CommentLayer {
   renderPanel() {
     const panel = this.panel;
     if (!panel || !this.visible) return;
-    // Preserve text being typed if the panel re-renders (e.g. another window saved).
+    // Preserve text being typed if the panel re-renders (e.g. another window
+    // saved) — but only into the same editor it was typed in.
     const typing = panel.querySelector('.comment-input');
-    const typed = typing?.value;
+    const typed = typing ? { owner: typing.dataset.owner, value: typing.value } : null;
     panel.replaceChildren();
     const slide = this.slide;
 
@@ -305,7 +309,7 @@ export class CommentLayer {
     if (!comments.length && !this.draft) list.append(el('li', 'comments-empty', 'No comments on this slide.'));
     panel.append(list);
     const input = panel.querySelector('.comment-input');
-    if (input && typed) input.value = typed;
+    if (input && typed && input.dataset.owner === typed.owner) input.value = typed.value;
   }
 
   renderItem(comment) {
@@ -345,7 +349,8 @@ export class CommentLayer {
       item.append(actions);
     }
 
-    item.addEventListener('mouseenter', () => this.showHighlight(pos?.rect));
+    // Recompute on hover: steps or late-loading images may have moved the element.
+    item.addEventListener('mouseenter', () => this.showHighlight(this.positionFor(comment)?.rect));
     item.addEventListener('mouseleave', () => this.hideHighlight());
     item.addEventListener('click', (e) => {
       if (e.target.closest('button, a')) return;
@@ -364,14 +369,20 @@ export class CommentLayer {
     textarea.rows = 4;
     textarea.placeholder = 'Context for the presenter… (Ctrl+Enter to save)';
     textarea.value = comment.text || '';
+    textarea.dataset.owner = isNew ? 'draft' : comment.id;
 
+    let saving = false;
     const save = async () => {
       const text = textarea.value.trim();
-      if (!text) return;
+      if (!text || saving) return;
+      saving = true;
+      saveBtn.disabled = true;
       const ok = await this.guard(async () => {
         if (isNew) await this.store.add({ slide: this.slide.src, anchor: comment.anchor, text });
         else await this.store.update(comment.id, { text });
       });
+      saving = false;
+      saveBtn.disabled = false;
       if (ok) {
         this.draft = null;
         this.editingId = null;
@@ -495,7 +506,7 @@ export class CommentLayer {
 
 function anchorLabel(comment, pos) {
   if (!comment.anchor) return 'Whole slide';
-  if (pos?.orphan) return `${comment.anchor.label || comment.anchor.selector} (element moved)`;
+  if (pos?.orphan) return `${comment.anchor.label || comment.anchor.selector} (element not found)`;
   if (comment.anchor.label) return comment.anchor.label;
   if (comment.anchor.selector) return comment.anchor.selector;
   return 'Point on slide';

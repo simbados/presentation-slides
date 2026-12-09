@@ -25,14 +25,19 @@ function stripComments(html) {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
+// Code samples and scripts may contain id="…"/src="…" text that is not markup.
+function stripNonMarkup(html) {
+  return html.replace(/<(pre|code|script|style)\b[\s\S]*?<\/\1>/gi, '');
+}
+
 function idsIn(html) {
   return [...html.matchAll(/\sid\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]);
 }
 
 async function checkSlide(src, allIds) {
   const where = src;
-  if (!/^[\w./-]+\.html$/.test(src) || src.split('/').includes('..')) {
-    return error(where, 'slide path must be a relative .html path without ".."');
+  if (!/^[\w-][\w./-]*\.html$/.test(src) || src.split('/').some((p) => p === '..' || p === '.')) {
+    return error(where, 'slide path must be a relative .html path (no leading "/", no "..")');
   }
   let html;
   try {
@@ -47,7 +52,8 @@ async function checkSlide(src, allIds) {
   if (/<(html|head|body)\b/i.test(html)) error(where, 'must be a fragment: remove <html>, <head> and <body>');
   if (!/data-title\s*=/.test(html)) warn(where, 'no data-title on the section (used in overview and presenter view)');
 
-  const ids = idsIn(html);
+  const markup = stripNonMarkup(html);
+  const ids = idsIn(markup);
   const seen = new Set();
   for (const id of ids) {
     if (seen.has(id)) error(where, `duplicate id "${id}"`);
@@ -56,13 +62,13 @@ async function checkSlide(src, allIds) {
     else allIds.set(id, src);
   }
 
-  for (const m of html.matchAll(/<aside\b[^>]*\bdata-for\s*=\s*["']([^"']*)["']/g)) {
+  for (const m of markup.matchAll(/<aside\b[^>]*\bdata-for\s*=\s*["']([^"']*)["']/g)) {
     const selector = m[1].trim();
     if (!selector) error(where, 'empty data-for on a comment');
     else if (/^#[\w-]+$/.test(selector) && !seen.has(selector.slice(1))) error(where, `comment data-for="${selector}" matches no element id in this slide`);
   }
 
-  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/g)) {
+  for (const m of markup.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/g)) {
     const ref = m[1];
     if (isRemote(ref) || ref.startsWith('mailto:')) {
       if (/^(https?:)?\/\//.test(ref)) warn(where, `remote asset ${ref} will not load offline`);
@@ -87,17 +93,26 @@ async function main() {
     return report();
   }
 
+  if (!deck || typeof deck !== 'object' || Array.isArray(deck)) {
+    error('deck.json', 'must contain a JSON object');
+    return report();
+  }
   if (!Array.isArray(deck.slides) || !deck.slides.length) error('deck.json', '"slides" must be a non-empty array');
-  const slides = (deck.slides || []).map((s) => (typeof s === 'string' ? s : s?.src));
+  const slides = (Array.isArray(deck.slides) ? deck.slides : []).map((s) => (typeof s === 'string' ? s : s?.src));
   if (slides.some((s) => typeof s !== 'string')) error('deck.json', 'every slide must be a path string or { "src": "…" }');
   const dupes = slides.filter((s, i) => slides.indexOf(s) !== i);
   for (const d of new Set(dupes)) error('deck.json', `slide listed twice: ${d}`);
 
   for (const t of [].concat(deck.theme || [])) {
+    if (typeof t !== 'string') {
+      error('deck.json', '"theme" must be a path or a list of paths');
+      continue;
+    }
     if (!isRemote(t) && !(await exists(t))) error('deck.json', `theme file not found: ${t}`);
   }
   const logo = deck.branding?.logo;
-  if (logo && !isRemote(logo) && !(await exists(logo))) error('deck.json', `branding.logo not found: ${logo}`);
+  if (logo && typeof logo !== 'string') error('deck.json', 'branding.logo must be a path');
+  else if (logo && !isRemote(logo) && !(await exists(logo))) error('deck.json', `branding.logo not found: ${logo}`);
 
   const allIds = new Map();
   for (const src of slides.filter((s) => typeof s === 'string')) await checkSlide(src, allIds);
@@ -110,9 +125,10 @@ async function main() {
 
   try {
     const data = JSON.parse(await fsp.readFile(path.join(ROOT, 'comments.json'), 'utf8'));
-    if (!Array.isArray(data.comments)) error('comments.json', '"comments" must be an array');
-    for (const c of data.comments || []) {
-      if (!listed.has(c.slide)) warn('comments.json', `comment ${c.id} refers to ${c.slide}, which is not in the deck`);
+    if (!data || typeof data !== 'object' || !Array.isArray(data.comments)) {
+      error('comments.json', 'must be an object with a "comments" array');
+    } else for (const c of data.comments) {
+      if (!listed.has(c?.slide)) warn('comments.json', `comment ${c?.id} refers to ${c?.slide}, which is not in the deck`);
     }
   } catch (err) {
     if (err.code !== 'ENOENT') error('comments.json', `invalid JSON: ${err.message}`);

@@ -12,12 +12,14 @@
 //   HOST=0.0.0.0 node serve.js         → reachable from other machines (e.g. from a sandbox)
 
 import http from 'node:http';
-import { promises as fsp, createReadStream, watch } from 'node:fs';
+import { promises as fsp, createReadStream, realpathSync, watch } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Resolved so symlinked checkouts (e.g. macOS /tmp → /private/tmp) compare correctly with realpath().
+const ROOT = realpathSync(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '127.0.0.1';
 const COMMENTS_FILE = path.join(ROOT, 'comments.json');
@@ -75,7 +77,9 @@ async function readComments() {
   } catch (err) {
     throw new HttpError(500, `comments.json is not valid JSON: ${err.message}`);
   }
-  if (!data || typeof data !== 'object') data = {};
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new HttpError(500, 'comments.json must contain an object like { "version": 1, "comments": [] }');
+  }
   if (!Array.isArray(data.comments)) data.comments = [];
   data.version ??= 1;
   return data;
@@ -106,7 +110,7 @@ function cleanText(text) {
 }
 
 function cleanSlide(slide) {
-  if (typeof slide !== 'string' || slide.length > 300 || !/^[\w./-]+\.html$/.test(slide) || slide.split('/').includes('..')) {
+  if (typeof slide !== 'string' || slide.length > 300 || !/^[\w-][\w./-]*\.html$/.test(slide) || slide.split('/').some((p) => p === '..' || p === '.')) {
     throw new HttpError(400, 'slide must be a relative path to an .html slide file');
   }
   return slide;
@@ -155,11 +159,14 @@ async function readJsonBody(req) {
     if (size > MAX_BODY_BYTES) throw new HttpError(413, 'request body too large');
     chunks.push(chunk);
   }
+  let body;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
   } catch {
     throw new HttpError(400, 'invalid JSON body');
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'JSON body must be an object');
+  return body;
 }
 
 // Mutating requests must be same-origin. Requiring a JSON content type forces
@@ -217,7 +224,7 @@ function startWatcher() {
     broadcast(onlyComments ? 'comments' : 'reload', { files });
   };
   try {
-    watch(ROOT, { recursive: true }, (_event, filename) => {
+    const watcher = watch(ROOT, { recursive: true }, (_event, filename) => {
       if (!filename) return;
       const file = filename.split(path.sep).join('/');
       const parts = file.split('/');
@@ -226,6 +233,7 @@ function startWatcher() {
       clearTimeout(timer);
       timer = setTimeout(flush, 150);
     });
+    watcher.on('error', (err) => console.warn(`Live reload stopped: ${err.message}`));
   } catch (err) {
     console.warn(`Live reload disabled: ${err.message}`);
   }
@@ -315,9 +323,10 @@ async function serveStatic(req, res, url) {
   }
   if (!stat?.isFile()) throw new HttpError(404, 'not found');
 
-  // Refuse symlinks that point outside the deck.
-  const real = await fsp.realpath(file);
-  if (real !== ROOT && !real.startsWith(ROOT + path.sep)) throw new HttpError(404, 'not found');
+  // Refuse symlinks that point outside the deck or into dot-directories (.git, .env, ...).
+  const real = await fsp.realpath(file).catch(() => null);
+  if (!real || !real.startsWith(ROOT + path.sep)) throw new HttpError(404, 'not found');
+  if (path.relative(ROOT, real).split(path.sep).some((s) => s.startsWith('.'))) throw new HttpError(404, 'not found');
 
   res.writeHead(200, {
     'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
@@ -325,7 +334,11 @@ async function serveStatic(req, res, url) {
     'cache-control': 'no-store',
   });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(file).pipe(res);
+  // pipeline() destroys both streams on error or early client disconnect
+  // (e.g. a file replaced between stat() and open() during live reload).
+  await pipeline(createReadStream(real), res).catch((err) => {
+    if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.warn(`Error serving ${file}: ${err.message}`);
+  });
 }
 
 const server = http.createServer(async (req, res) => {
