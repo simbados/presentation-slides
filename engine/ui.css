@@ -1,0 +1,355 @@
+/* ==========================================================================
+   Application UI: stage, overview, comments, presenter view, print.
+   Brand themes should not need to touch this file.
+   ========================================================================== */
+
+:root {
+  --ui-bg: #0e1014;
+  --ui-panel: #171a21;
+  --ui-panel-2: #1f232c;
+  --ui-border: #2c313c;
+  --ui-fg: #e8ebf1;
+  --ui-muted: #9aa2b1;
+  --ui-accent: #6d8cff;
+  --ui-agent: #b07cff;
+  --ui-presenter: #ffb547;
+  --ui-danger: #ff6b6b;
+  --ui-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-family: var(--ui-font);
+  font-size: 15px;
+}
+body { overflow: hidden; }
+[hidden] { display: none !important; }
+
+/* ---- Stage ------------------------------------------------------------------ */
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.deck-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  transform-origin: 0 0;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+.stage-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.view-audience {
+  display: flex;
+}
+.view-audience #stage {
+  flex: 1;
+  height: 100vh;
+}
+.view-audience .comments-panel {
+  width: 360px;
+  flex: none;
+  height: 100vh;
+  border-left: 1px solid var(--ui-border);
+}
+
+body.blackout .stage { visibility: hidden; }
+
+/* ---- Buttons ---------------------------------------------------------------- */
+
+.btn {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ui-fg);
+  background: var(--ui-panel-2);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--ui-muted); }
+.btn:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.btn.primary,
+.btn.active { background: var(--ui-accent); border-color: var(--ui-accent); color: #0b0d12; }
+
+/* ---- Comments ------------------------------------------------------------- */
+
+.comments-panel {
+  box-sizing: border-box;
+  background: var(--ui-panel);
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.comments-header h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.comments-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgb(255 107 107 / 0.12);
+  color: #ffb3b3;
+  font-size: 13px;
+}
+.comments-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.comments-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.comments-empty { color: var(--ui-muted); font-size: 13px; }
+
+.comment-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-panel-2);
+  border: 1px solid var(--ui-border);
+  border-left: 3px solid var(--ui-presenter);
+  cursor: default;
+}
+.comment-item.source-agent { border-left-color: var(--ui-agent); }
+.comment-item.selected { border-color: var(--ui-accent); border-left-width: 3px; }
+.comment-item.orphan .comment-anchor { color: var(--ui-danger); }
+.comment-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ui-muted); margin-bottom: 6px; }
+.comment-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--ui-presenter);
+  color: #111;
+  font-weight: 700;
+  font-size: 11px;
+}
+.source-agent .comment-num { background: var(--ui-agent); }
+.comment-source { font-weight: 600; color: var(--ui-fg); }
+.comment-anchor { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.comment-text { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-agent .comment-text { white-space: normal; }
+.comment-text :is(p, ul, ol) { margin: 0 0 6px; }
+.comment-text a { color: var(--ui-accent); }
+.comment-item-actions { display: flex; gap: 6px; margin-top: 8px; }
+.comment-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ui-fg);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  padding: 8px;
+  resize: vertical;
+}
+.comment-input:focus { outline: 2px solid var(--ui-accent); border-color: transparent; }
+
+/* Markers live inside the scaled canvas, so sizes are in slide pixels. */
+.comment-markers { display: none; }
+.show-comments .comment-markers { display: block; }
+.comment-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 22px 22px 22px 4px;
+  border: 3px solid #fff;
+  background: var(--ui-presenter);
+  color: #111;
+  font: 700 20px/1 var(--ui-font);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.comment-marker.source-agent { background: var(--ui-agent); }
+.comment-marker.selected { outline: 4px solid var(--ui-accent); outline-offset: 2px; }
+.comment-highlight {
+  position: absolute;
+  border: 4px solid var(--ui-accent);
+  background: rgb(109 140 255 / 0.12);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.stage.picking { cursor: crosshair; }
+.stage.picking .slide * { cursor: crosshair; }
+
+/* ---- Overview --------------------------------------------------------------- */
+
+.overview {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--ui-bg);
+  overflow-y: auto;
+  padding: 32px;
+}
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 28px 20px;
+  --thumb-scale: 0.15;
+}
+.overview-thumb {
+  position: relative;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  overflow: visible;
+  color: var(--ui-fg);
+  text-align: left;
+}
+.overview-thumb:focus-visible,
+.overview-thumb.current { border-color: var(--ui-accent); outline: none; }
+.overview-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.overview-canvas > .slide {
+  transform: scale(var(--thumb-scale));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.overview-label {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- Help, toast, errors ------------------------------------------------- */
+
+.help-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.6);
+}
+.help-box {
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+  padding: 24px 28px;
+  min-width: 320px;
+}
+.help-box h2 { margin: 0 0 16px; font-size: 17px; }
+.help-box dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0; }
+.help-box dt { font-family: ui-monospace, monospace; color: var(--ui-accent); }
+.help-box dd { margin: 0; color: var(--ui-muted); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 300;
+  background: var(--ui-panel-2);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 13px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
+}
+
+.fatal { max-width: 640px; margin: 15vh auto; padding: 0 24px; }
+.fatal h1 { font-size: 22px; }
+.fatal p { color: var(--ui-muted); line-height: 1.5; }
+.fatal .fatal-hint { color: var(--ui-fg); }
+
+/* ---- Presenter view ----------------------------------------------------- */
+
+.view-presenter {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.pv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-panel);
+}
+.pv-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.pv-position { font-variant-numeric: tabular-nums; color: var(--ui-accent); font-weight: 600; white-space: nowrap; }
+.pv-slide-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-time { display: flex; align-items: center; gap: 10px; }
+.pv-clock { color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.pv-timer { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
+
+.pv-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) 340px;
+  gap: 1px;
+  background: var(--ui-border);
+}
+.pv-main > * { background: var(--ui-bg); min-height: 0; }
+.pv-current-wrap { display: flex; flex-direction: column; padding: 16px; gap: 12px; }
+.pv-current { flex: 1; }
+.pv-controls { display: flex; justify-content: center; gap: 12px; }
+.pv-side { display: flex; flex-direction: column; padding: 16px; gap: 16px; }
+.pv-next-wrap { display: flex; flex-direction: column; gap: 8px; }
+.pv-next { aspect-ratio: 16 / 9; background: #000; border-radius: 4px; }
+.pv-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-muted); }
+.pv-notes-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.pv-notes { flex: 1; overflow-y: auto; font-size: 20px; line-height: 1.5; }
+.pv-notes.empty { color: var(--ui-muted); font-size: 15px; }
+.pv-notes :is(p, ul, ol) { margin: 0 0 12px; }
+.pv-comments { border-left: 0; }
+
+@media (max-width: 1100px) {
+  .pv-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .pv-current-wrap { grid-column: 1 / -1; }
+}
+
+/* ---- Print / PDF: one slide per page ------------------------------------- */
+
+@media print {
+  html,
+  body { height: auto; overflow: visible; background: none; display: block; }
+  .comments-panel,
+  .overview,
+  .help-overlay,
+  .toast,
+  .stage-overlay { display: none !important; }
+  .stage { position: static; overflow: visible; height: auto !important; }
+  .deck-canvas { position: static; transform: none !important; width: auto; height: auto; box-shadow: none; }
+  .slide {
+    position: relative !important;
+    display: flex !important;
+    break-after: page;
+    page-break-after: always;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .slide:last-of-type { break-after: auto; page-break-after: auto; }
+  .slide .step { opacity: 1 !important; visibility: visible !important; transform: none !important; }
+  body.blackout .stage { visibility: visible; }
+}

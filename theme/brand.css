@@ -1,0 +1,62 @@
+/* ==========================================================================
+   Brand theme — company branding lives here.
+
+   Override any token from engine/slide.css. Everything visual (colors, fonts,
+   sizes, spacing, logo placement) is a token, so most brands need nothing
+   beyond this :root block. Add more theme files in deck.json "theme" if you
+   want to keep e.g. fonts separate.
+
+   Fonts: for offline presenting, put .woff2 files in theme/fonts/ and declare
+   them with @font-face (example below), then set --font-heading/--font-body.
+   ========================================================================== */
+
+/*
+@font-face {
+  font-family: 'Brand Sans';
+  src: url('fonts/BrandSans-Regular.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: 'Brand Sans';
+  src: url('fonts/BrandSans-Bold.woff2') format('woff2');
+  font-weight: 700;
+}
+*/
+
+:root {
+  /* Brand colors */
+  --color-primary: #3b4cca;
+  --color-on-primary: #ffffff;
+  --color-secondary: #0f8f7e;
+  --color-accent: #f0a330;
+
+  /* Neutrals */
+  --color-bg: #fbfbfd;
+  --color-fg: #15171c;
+  --color-muted: #5f6675;
+  --color-surface: #eff1f7;
+  --color-border: #dadeea;
+
+  /* Typography — swap in your brand fonts */
+  /* --font-heading: 'Brand Sans', system-ui, sans-serif; */
+  /* --font-body: 'Brand Sans', system-ui, sans-serif; */
+  --weight-heading: 750;
+
+  /* Section divider slides */
+  --section-bg: linear-gradient(135deg, var(--color-primary), #26308a);
+
+  /* Logo / footer placement */
+  --logo-h: 44px;
+}
+
+/* Brand-specific touches beyond tokens are fine too, e.g. an accent bar on
+   every regular slide: */
+.slide:not(.layout-section, .layout-image, .layout-blank, .layout-split, .theme-dark, .bg-primary)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 10px;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-secondary));
+}

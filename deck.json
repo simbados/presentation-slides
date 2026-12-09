@@ -1,0 +1,25 @@
+{
+  "title": "Presentation Skeleton",
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "theme": [
+    "theme/brand.css"
+  ],
+  "branding": {
+    "logo": "theme/logo.svg",
+    "footer": "Presentation Skeleton · 2026",
+    "slideNumbers": true
+  },
+  "slides": [
+    "slides/01-title.html",
+    "slides/02-workflow.html",
+    "slides/03-section.html",
+    "slides/04-results.html",
+    "slides/05-split.html",
+    "slides/06-code.html",
+    "slides/07-quote.html",
+    "slides/08-closing.html"
+  ]
+}

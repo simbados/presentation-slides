@@ -1,0 +1,31 @@
+<!--
+  Slide template. Copy it to slides/NN-name.html (or run: node tools/new-slide.js "Title")
+  and add the path to the "slides" array in deck.json.
+
+  Rules (full guide: AGENTS.md):
+  - Exactly one <section class="slide …"> per file. No <html>, <head> or <body>.
+  - Canvas is 1920×1080 px. Use the size tokens (var(--fs-h2) and so on), not tiny font sizes.
+  - Layout classes: layout-title, layout-section, layout-statement, layout-quote,
+    layout-split, layout-image, layout-code, layout-blank. Leave it out for a regular slide.
+  - Prefix ids with the slide name (e.g. "{{SLUG}}-chart"): every slide shares one page.
+  - <aside class="notes">            → speaker notes (presenter view only)
+  - <aside class="comment">          → context for the presenter, about the whole slide
+  - <aside class="comment" data-for="#id"> → context pinned to an element
+  - class="step" on an element reveals it on the next click.
+-->
+<section class="slide {{LAYOUT}}" data-title="{{TITLE}}">
+  <h2 id="{{SLUG}}-headline">{{TITLE}}</h2>
+  <div class="body">
+    <ul>
+      <li>First point</li>
+      <li class="step">Revealed on the next click</li>
+    </ul>
+  </div>
+
+  <aside class="notes">
+    <p>What the presenter should say on this slide.</p>
+  </aside>
+  <aside class="comment" data-for="#{{SLUG}}-headline">
+    Background, sources or likely audience questions that help the presenter.
+  </aside>
+</section>

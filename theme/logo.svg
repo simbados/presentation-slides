@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 48" width="200" height="48">
+  <rect x="0" y="4" width="40" height="40" rx="10" fill="#3b4cca"/>
+  <rect x="12" y="16" width="16" height="16" rx="4" fill="#ffffff"/>
+  <text x="52" y="33" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#5f6675">your logo</text>
+</svg>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Presenter</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="engine/slide.css" />
+    <link rel="stylesheet" href="engine/ui.css" />
+    <script type="module" src="engine/presenter.js"></script>
+  </head>
+  <body class="view-presenter">
+    <header class="pv-header">
+      <div class="pv-title">
+        <span id="pv-position" class="pv-position"></span>
+        <span id="pv-slide-title" class="pv-slide-title"></span>
+      </div>
+      <div class="pv-time">
+        <span id="pv-clock" class="pv-clock" title="Clock"></span>
+        <span id="pv-timer" class="pv-timer" title="Elapsed (T start/pause, R reset)">00:00</span>
+        <button id="pv-timer-toggle" class="btn" type="button">Start</button>
+        <button id="pv-timer-reset" class="btn" type="button">Reset</button>
+      </div>
+    </header>
+
+    <section class="pv-main">
+      <div class="pv-current-wrap">
+        <div id="pv-current" class="pv-current"></div>
+        <div class="pv-controls">
+          <button id="pv-prev" class="btn" type="button">← Previous</button>
+          <button id="pv-next-btn" class="btn primary" type="button">Next →</button>
+        </div>
+      </div>
+
+      <div class="pv-side">
+        <div class="pv-next-wrap">
+          <div id="pv-next-label" class="pv-label"></div>
+          <div id="pv-next" class="pv-next"></div>
+        </div>
+        <div class="pv-notes-wrap">
+          <div class="pv-label">Speaker notes</div>
+          <div id="pv-notes" class="pv-notes"></div>
+        </div>
+      </div>
+
+      <aside id="pv-comments" class="comments-panel pv-comments"></aside>
+    </section>
+  </body>
+</html>

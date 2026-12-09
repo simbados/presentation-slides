@@ -1,0 +1,15 @@
+{
+  "name": "presentation-slides",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency HTML presentation framework with presenter view and anchored presenter comments.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node serve.js",
+    "check": "node tools/check.js",
+    "new-slide": "node tools/new-slide.js"
+  }
+}

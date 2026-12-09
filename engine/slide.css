@@ -1,0 +1,352 @@
+/* ==========================================================================
+   Slide styles: design tokens, base typography, layouts and utilities.
+
+   Brand themes (theme/*.css, listed in deck.json) override the tokens below.
+   Slides are authored at a fixed size (default 1920×1080) and scaled to fit,
+   so all sizes here are in real pixels of that canvas.
+   ========================================================================== */
+
+:root {
+  /* Canvas (set from deck.json "size") */
+  --slide-w: 1920px;
+  --slide-h: 1080px;
+
+  /* Colors */
+  --color-bg: #ffffff;
+  --color-fg: #16181d;
+  --color-muted: #5d6472;
+  --color-primary: #2f5bea;
+  --color-on-primary: #ffffff;
+  --color-secondary: #0f8f7e;
+  --color-accent: #e8962e;
+  --color-surface: #f3f5f9;
+  --color-border: #dce1ea;
+  --color-code-bg: #f3f5f9;
+  --color-code-fg: #1e2430;
+
+  /* Typography */
+  --font-heading: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --weight-heading: 700;
+  --weight-body: 400;
+  --heading-letter-spacing: -0.01em;
+  --fs-display: 128px;
+  --fs-h1: 88px;
+  --fs-h2: 64px;
+  --fs-h3: 44px;
+  --fs-body: 38px;
+  --fs-small: 28px;
+  --fs-code: 30px;
+  --line-height: 1.35;
+  --line-height-heading: 1.1;
+
+  /* Spacing & shape */
+  --slide-pad-x: 128px;
+  --slide-pad-y: 104px;
+  --gap: 48px;
+  --radius: 20px;
+
+  /* Brand chrome (logo, footer, slide number) */
+  --chrome-inset-x: 64px;
+  --chrome-inset-y: 40px;
+  --chrome-fs: 22px;
+  --chrome-color: var(--color-muted);
+  --logo-h: 48px;
+  --logo-position-top: auto; /* set to e.g. 40px and --logo-position-bottom: auto to move the logo up */
+  --logo-position-bottom: var(--chrome-inset-y);
+
+  /* Section-divider slides */
+  --section-bg: var(--color-primary);
+  --section-fg: var(--color-on-primary);
+}
+
+/* ---- Slide box ---------------------------------------------------------- */
+
+.slide {
+  position: absolute;
+  inset: 0;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  box-sizing: border-box;
+  padding: var(--slide-pad-y) var(--slide-pad-x);
+  display: none;
+  flex-direction: column;
+  gap: var(--gap);
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-body);
+  font-weight: var(--weight-body);
+  font-size: var(--fs-body);
+  line-height: var(--line-height);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.slide.active {
+  display: flex;
+}
+.slide *,
+.slide *::before,
+.slide *::after {
+  box-sizing: border-box;
+}
+
+/* ---- Typography --------------------------------------------------------- */
+
+.slide :is(h1, h2, h3, h4) {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--weight-heading);
+  line-height: var(--line-height-heading);
+  letter-spacing: var(--heading-letter-spacing);
+  text-wrap: balance;
+}
+.slide h1 { font-size: var(--fs-h1); }
+.slide h2 { font-size: var(--fs-h2); }
+.slide h3 { font-size: var(--fs-h3); }
+.slide h4 { font-size: var(--fs-body); }
+.slide p { margin: 0; text-wrap: pretty; }
+.slide p + p { margin-top: 0.6em; }
+.slide ul,
+.slide ol { margin: 0; padding-left: 1.2em; }
+.slide li + li { margin-top: 0.45em; }
+.slide li::marker { color: var(--color-primary); }
+.slide a { color: var(--color-primary); }
+.slide strong { font-weight: 700; }
+.slide img,
+.slide svg,
+.slide video { max-width: 100%; }
+.slide figure { margin: 0; }
+.slide figcaption { margin-top: 16px; font-size: var(--fs-small); color: var(--color-muted); }
+.slide blockquote { margin: 0; }
+.slide hr { border: 0; border-top: 2px solid var(--color-border); width: 100%; margin: 0; }
+
+.slide code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--color-code-bg);
+  color: var(--color-code-fg);
+  padding: 0.08em 0.3em;
+  border-radius: 6px;
+}
+.slide pre {
+  margin: 0;
+  padding: 40px 48px;
+  background: var(--color-code-bg);
+  color: var(--color-code-fg);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: 1.5;
+  overflow: hidden;
+  white-space: pre;
+}
+.slide pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+
+.slide table { border-collapse: collapse; width: 100%; font-size: var(--fs-small); }
+.slide th,
+.slide td { text-align: left; padding: 16px 20px; border-bottom: 2px solid var(--color-border); }
+.slide th { color: var(--color-muted); font-weight: 600; }
+
+/* ---- Layouts (class on <section class="slide layout-…">) ---------------- */
+
+/* Default (no layout class): headline on top, content below. */
+.slide > .body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) * 0.75);
+}
+
+/* Title slide */
+.layout-title {
+  justify-content: center;
+  gap: 32px;
+}
+.layout-title h1 { font-size: var(--fs-display); max-width: 85%; }
+.layout-title .subtitle { font-size: var(--fs-h3); color: var(--color-muted); max-width: 75%; }
+.layout-title .meta { margin-top: 32px; font-size: var(--fs-small); color: var(--color-muted); }
+.layout-title .slide-number { display: none; }
+
+/* Section divider */
+.layout-section {
+  justify-content: center;
+  background: var(--section-bg);
+  color: var(--section-fg);
+  --chrome-color: color-mix(in srgb, var(--section-fg) 75%, transparent);
+}
+.layout-section h1 { font-size: var(--fs-display); }
+.layout-section .eyebrow { color: inherit; opacity: 0.8; }
+.layout-section li::marker,
+.layout-section a { color: inherit; }
+
+/* One big statement, centered */
+.layout-statement {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.layout-statement :is(h1, h2, p) { max-width: 80%; }
+.layout-statement h1 { font-size: var(--fs-display); }
+
+/* Quote */
+.layout-quote { justify-content: center; }
+.layout-quote blockquote {
+  font-family: var(--font-heading);
+  font-size: var(--fs-h2);
+  line-height: 1.25;
+  max-width: 85%;
+  position: relative;
+}
+.layout-quote blockquote::before {
+  content: '“';
+  position: absolute;
+  left: -0.55em;
+  top: -0.2em;
+  font-size: 2em;
+  color: var(--color-primary);
+}
+.layout-quote cite,
+.layout-quote .attribution { font-style: normal; font-size: var(--fs-small); color: var(--color-muted); }
+
+/* Split: two halves, e.g. text + image. Use <div class="split"> children. */
+.layout-split { padding: 0; flex-direction: row; gap: 0; }
+.layout-split > * { flex: 1; min-width: 0; }
+.layout-split > .split-text {
+  padding: var(--slide-pad-y) var(--slide-pad-x);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap);
+}
+.layout-split > .split-media { position: relative; background: var(--color-surface); }
+.layout-split > .split-media > :is(img, video, svg, iframe) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 0;
+}
+
+/* Full-bleed image with optional caption overlay */
+.layout-image { padding: 0; justify-content: flex-end; }
+.layout-image > :is(img, video, picture) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.layout-image > .caption {
+  position: relative;
+  margin: var(--slide-pad-y) var(--slide-pad-x);
+  padding: 32px 40px;
+  max-width: 60%;
+  background: color-mix(in srgb, var(--color-bg) 88%, transparent);
+  border-radius: var(--radius);
+}
+
+/* Code-focused slide */
+.layout-code pre { flex: 1; min-height: 0; }
+
+/* Nothing but your own markup, no padding */
+.layout-blank { padding: 0; gap: 0; }
+
+/* Shown when a slide file fails to load */
+.layout-error { background: #fff4f2; color: #8a1c0b; justify-content: center; }
+
+/* ---- Utilities ------------------------------------------------------------ */
+
+.slide .cols { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: var(--gap); }
+.slide .cols-3 { --cols: 3; }
+.slide .cols-4 { --cols: 4; }
+.slide .stack { display: flex; flex-direction: column; gap: calc(var(--gap) / 2); }
+.slide .row { display: flex; align-items: center; gap: calc(var(--gap) / 2); }
+.slide .grow { flex: 1; min-height: 0; }
+.slide .center { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+.slide .card {
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 40px;
+}
+.slide .eyebrow {
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+.slide .kpi { font-family: var(--font-heading); font-size: 140px; font-weight: 800; line-height: 1; color: var(--color-primary); }
+.slide .kpi-label { font-size: var(--fs-small); color: var(--color-muted); }
+.slide .badge {
+  display: inline-block;
+  padding: 0.15em 0.6em;
+  border-radius: 999px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.slide .muted { color: var(--color-muted); }
+.slide .primary { color: var(--color-primary); }
+.slide .secondary { color: var(--color-secondary); }
+.slide .accent { color: var(--color-accent); }
+.slide .small { font-size: var(--fs-small); }
+.slide .large { font-size: var(--fs-h3); }
+.slide .text-center { text-align: center; }
+.slide .fit { width: 100%; height: 100%; object-fit: contain; }
+
+/* Color variants for a single slide */
+.slide.theme-dark {
+  --color-bg: #111318;
+  --color-fg: #f2f4f8;
+  --color-muted: #a3abba;
+  --color-surface: #1c2029;
+  --color-border: #2e3442;
+  --color-code-bg: #1c2029;
+  --color-code-fg: #e6e9ef;
+}
+.slide.bg-primary { --color-bg: var(--color-primary); --color-fg: var(--color-on-primary); --color-muted: color-mix(in srgb, var(--color-on-primary) 75%, transparent); }
+
+/* ---- Steps (incremental reveal) ------------------------------------------ */
+
+.slide .step { transition: opacity 0.25s ease, transform 0.25s ease; }
+.slide .step:not(.step-visible) { opacity: 0; visibility: hidden; transform: translateY(12px); }
+.slide.show-all-steps .step { opacity: 1; visibility: visible; transform: none; transition: none; }
+
+/* ---- Brand chrome ---------------------------------------------------------- */
+
+.slide-chrome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-body);
+  font-size: var(--chrome-fs);
+  color: var(--chrome-color);
+}
+.slide-logo {
+  position: absolute;
+  left: var(--chrome-inset-x);
+  top: var(--logo-position-top);
+  bottom: var(--logo-position-bottom);
+  height: var(--logo-h);
+  width: auto;
+}
+.slide-footer {
+  position: absolute;
+  left: 50%;
+  bottom: var(--chrome-inset-y);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.slide-number {
+  position: absolute;
+  right: var(--chrome-inset-x);
+  bottom: var(--chrome-inset-y);
+  font-variant-numeric: tabular-nums;
+}
+:is(.layout-image, .layout-blank) .slide-footer { display: none; }
