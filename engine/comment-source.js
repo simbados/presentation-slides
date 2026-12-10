@@ -20,11 +20,13 @@ export function findCommentAsides(source) {
   // Blank out regions whose contents are not markup, keeping offsets intact.
   const masked = source.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, (m) => ' '.repeat(m.length));
   const found = [];
-  const re = /<aside\b([^>]*)>([\s\S]*?)<\/aside\s*>/gi;
+  // Attribute values are matched as quoted strings, so a '>' inside one
+  // (data-for=".body > ul") doesn't end the tag early.
+  const re = /<aside\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/aside\s*>/gi;
   for (const m of masked.matchAll(re)) {
     const cls = m[1].match(/\bclass\s*=\s*(["'])(.*?)\1/i)?.[2] || '';
     if (!cls.split(/\s+/).includes('comment')) continue;
-    const innerStart = m.index + m[0].indexOf('>') + 1;
+    const innerStart = m.index + '<aside'.length + m[1].length + 1;
     const innerEnd = innerStart + m[2].length;
     found.push({ start: m.index, end: m.index + m[0].length, innerStart, innerEnd, inner: source.slice(innerStart, innerEnd) });
   }
