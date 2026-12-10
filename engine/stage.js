@@ -106,11 +106,14 @@ let cloneCounter = 0;
 // keepScripts marks the primary copy of a slide. Secondary copies (previews,
 // overview) drop scripts and rename internally referenced ids, so SVG
 // url(#gradient) / href="#symbol" keep pointing at their own copy.
+// They also drop <style> blocks: a <style> applies to the whole page, so the
+// primary copy's styles already cover the copies, and a copy whose rewritten
+// url(#…) rules came later would override the live slide's.
 export function buildSlide(slide, deck, { keepScripts = false } = {}) {
   const section = slide.template.cloneNode(true);
   section.dataset.index = String(slide.index);
   if (!keepScripts) {
-    section.querySelectorAll('script').forEach((s) => s.remove());
+    section.querySelectorAll('script, style').forEach((s) => s.remove());
     isolateReferencedIds(section, `c${++cloneCounter}-`);
   }
 
@@ -178,7 +181,6 @@ function isolateReferencedIds(section, prefix) {
       for (const m of attr.value.matchAll(URL_REF)) if (ids.has(m[2])) referenced.add(m[2]);
       if (isHref(attr.name) && attr.value.startsWith('#') && ids.has(attr.value.slice(1))) referenced.add(attr.value.slice(1));
     }
-    if (node.localName === 'style') for (const m of node.textContent.matchAll(URL_REF)) if (ids.has(m[2])) referenced.add(m[2]);
   }
   if (!referenced.size) return;
 
@@ -189,9 +191,10 @@ function isolateReferencedIds(section, prefix) {
       if (attr.name === 'id') continue;
       let value = fixUrls(attr.value);
       if (isHref(attr.name) && value.startsWith('#') && referenced.has(value.slice(1))) value = `#${prefix}${value.slice(1)}`;
-      if (value !== attr.value) node.setAttribute(attr.name, value);
+      // Set the Attr itself: setAttribute('xlink:href') could create a second,
+      // namespace-less attribute that SVG ignores.
+      if (value !== attr.value) attr.value = value;
     }
-    if (node.localName === 'style') node.textContent = fixUrls(node.textContent);
   }
 }
 

@@ -56,8 +56,9 @@ async function main() {
       return;
     }
     if (overview.isOpen) {
-      // The overview is modal: only its own keys work, nothing navigates behind it.
-      if (overview.handleKey(e) || e.key !== 'Tab') e.preventDefault();
+      // The overview is modal: its own keys work and nothing navigates behind it.
+      // Other keys keep their browser behavior (F5, F11, scrolling, Tab).
+      if (overview.handleKey(e)) e.preventDefault();
       return;
     }
     switch (e.key) {

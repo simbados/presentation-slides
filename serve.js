@@ -118,7 +118,9 @@ async function readComments() {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new HttpError(500, 'comments.json must contain an object like { "version": 1, "comments": [] }');
   }
-  if (!Array.isArray(data.comments)) data.comments = [];
+  // A wrong type must not be "repaired" to [], which would wipe it on the next save.
+  if (data.comments === undefined) data.comments = [];
+  else if (!Array.isArray(data.comments)) throw new HttpError(500, 'comments.json: "comments" must be an array');
   data.version ??= 1;
   return data;
 }

@@ -178,9 +178,8 @@
   --chrome-color: color-mix(in srgb, var(--section-fg) 75%, transparent);
 }
 .layout-section h1 { font-size: var(--fs-display); }
-.layout-section .eyebrow { color: inherit; opacity: 0.8; }
-.layout-section li::marker,
-.layout-section a { color: inherit; }
+/* More specific than .slide .eyebrow, which would color it like the background. */
+.slide.layout-section .eyebrow { opacity: 0.8; }
 
 /* One big statement, centered */
 .layout-statement {
@@ -310,16 +309,26 @@
   --color-code-bg: #1c2029;
   --color-code-fg: #e6e9ef;
 }
-/* On a primary background, primary-colored accents would vanish: use the foreground. */
+/* Brand-color slides and section dividers: text is light (--on-color) on a
+   colored background, so cards, code and accents are derived from it instead
+   of the light-page defaults. Primary-colored accents would vanish: use the text color. */
 .slide.bg-primary {
+  --on-color: var(--color-on-primary);
   --color-bg: var(--color-primary);
-  --color-fg: var(--color-on-primary);
-  --color-muted: color-mix(in srgb, var(--color-on-primary) 75%, transparent);
 }
-.slide.bg-primary :is(a, .eyebrow, .kpi, .primary),
-.slide.bg-primary li::marker { color: inherit; }
-.slide.bg-primary .badge { background: var(--color-on-primary); color: var(--color-primary); }
-.slide.bg-primary blockquote::before { color: inherit; }
+.slide.layout-section { --on-color: var(--section-fg); }
+.slide:is(.bg-primary, .layout-section) {
+  --color-fg: var(--on-color);
+  --color-muted: color-mix(in srgb, var(--on-color) 75%, transparent);
+  --color-surface: color-mix(in srgb, var(--on-color) 12%, transparent);
+  --color-border: color-mix(in srgb, var(--on-color) 30%, transparent);
+  --color-code-bg: rgb(0 0 0 / 0.22);
+  --color-code-fg: var(--on-color);
+}
+.slide:is(.bg-primary, .layout-section) :is(a, .eyebrow, .kpi, .primary),
+.slide:is(.bg-primary, .layout-section) li::marker { color: inherit; }
+.slide:is(.bg-primary, .layout-section) blockquote::before { color: inherit; }
+.slide:is(.bg-primary, .layout-section) .badge { background: var(--on-color); color: var(--color-primary); }
 
 /* ---- Steps (incremental reveal) ------------------------------------------ */
 

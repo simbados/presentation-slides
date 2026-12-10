@@ -160,6 +160,9 @@ export class CommentLayer {
     this.draft = null; // { anchor } while composing a new comment
     this.editingId = null;
     this.selectedId = null;
+    // Editors being saved, by owner ('draft' or a comment id). Kept here, not in
+    // the editor, because the panel can be rebuilt while a save is in flight.
+    this.saving = new Set();
 
     this.markers = document.createElement('div');
     this.markers.className = 'comment-markers';
@@ -422,11 +425,12 @@ export class CommentLayer {
     }
     textarea.dataset.owner = isNew ? 'draft' : comment.id;
 
-    let saving = false;
+    const owner = textarea.dataset.owner;
+    const draft = this.draft;
     const save = async () => {
       const text = isAgent ? cleanCommentHtml(textarea) : textarea.value.trim();
-      if (!text || saving) return;
-      saving = true;
+      if (!text || this.saving.has(owner)) return;
+      this.saving.add(owner);
       saveBtn.disabled = true;
       const ok = await this.guard(async () => {
         if (isNew) await this.store.add({ slide: this.slide.src, anchor: comment.anchor, text });
@@ -435,13 +439,14 @@ export class CommentLayer {
           await refreshAgentComments(this.deck, [comment.slide]);
         } else await this.store.update(comment.id, { text });
       });
-      saving = false;
-      saveBtn.disabled = false;
-      if (ok) {
+      this.saving.delete(owner);
+      // Close this editor only if it is still the open one: the presenter may
+      // have started another comment while the request was running.
+      if (ok && (isNew ? this.draft === draft : this.editingId === comment.id)) {
         this.draft = null;
         this.editingId = null;
-        this.render();
       }
+      this.render();
     };
     const cancel = () => {
       this.draft = null;
@@ -457,6 +462,7 @@ export class CommentLayer {
     const actions = el('div', 'comment-item-actions');
     const saveBtn = button(isNew ? 'Add' : 'Save', save);
     saveBtn.classList.add('primary');
+    saveBtn.disabled = this.saving.has(owner);
     actions.append(saveBtn, button('Cancel', cancel));
     item.append(textarea, actions);
     if (isAgent) item.append(el('div', 'comment-hint', `Saved into ${comment.slide}`));
