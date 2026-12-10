@@ -183,6 +183,11 @@ export class CommentLayer {
       }
     });
     store.addEventListener('change', () => this.render());
+    // Steps slide in with a short transition; markers measured at the start of
+    // it would sit a few pixels off, so measure again once it has finished.
+    stage.viewport.addEventListener('transitionend', (e) => {
+      if (this.visible && e.target.classList?.contains('step') && e.propertyName === 'transform') this.renderMarkers();
+    });
 
     this.onPickMove = this.onPickMove.bind(this);
     this.onPickClick = this.onPickClick.bind(this);
@@ -226,6 +231,10 @@ export class CommentLayer {
     if (!section || !comment.anchor) return null;
     const { width, height } = this.deck.size;
     const target = resolveAnchor(section, comment.anchor);
+    // Inside a step that isn't revealed yet: no marker until it appears.
+    if (target?.closest('.step:not(.step-visible)') && !section.classList.contains('show-all-steps')) {
+      return { x: null, y: null, rect: null, orphan: false, pending: true };
+    }
     if (target && target.getClientRects().length) {
       const r = this.stage.rectOf(target);
       return { x: r.x + r.width, y: r.y, rect: r, orphan: false };
@@ -250,6 +259,7 @@ export class CommentLayer {
       const marker = document.createElement('button');
       marker.type = 'button';
       marker.className = `comment-marker source-${comment.source}`;
+      marker.dataset.commentId = comment.id;
       marker.classList.toggle('selected', comment.id === this.selectedId);
       marker.textContent = String(comment.number);
       marker.title = comment.source === 'agent' ? 'Agent comment' : 'Your comment';
@@ -265,10 +275,13 @@ export class CommentLayer {
     }
   }
 
+  // Updates the highlight in place. Rebuilding the panel here would replace
+  // the element under the pointer between the two clicks of a double-click.
   select(id) {
     this.selectedId = this.selectedId === id ? null : id;
-    this.render();
-    const item = this.panel?.querySelector(`[data-comment-id="${CSS.escape(id)}"]`);
+    const nodes = [...this.markers.children, ...(this.panel?.querySelectorAll('.comment-item[data-comment-id]') || [])];
+    for (const node of nodes) node.classList.toggle('selected', node.dataset.commentId === this.selectedId);
+    const item = this.panel?.querySelector(`.comment-item[data-comment-id="${CSS.escape(id)}"]`);
     item?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
@@ -377,7 +390,9 @@ export class CommentLayer {
     item.addEventListener('mouseleave', () => this.hideHighlight());
     item.addEventListener('click', (e) => {
       if (e.target.closest('button, a')) return;
-      this.select(comment.id);
+      // Clicking a comment selects it; the second click of a double-click
+      // (e.detail === 2) must not toggle it off again.
+      if (e.detail < 2) this.select(comment.id);
     });
     return item;
   }
@@ -585,8 +600,16 @@ export function cleanCommentHtml(root) {
           }
           clean.setAttribute('href', href);
         }
-        if (tag !== 'br') copy(node, clean);
+        // A paragraph inside a paragraph or list item (pasted <div><div>) would
+        // be invalid HTML: keep its text, separated by a line break.
+        if (tag === 'p' && to.closest?.('p, li')) {
+          if (to.lastChild) to.append(document.createElement('br'));
+          copy(node, to);
+          continue;
+        }
+        // Attach first so closest() above sees the real ancestors.
         to.append(clean);
+        if (tag !== 'br') copy(node, clean);
       }
     }
   };
@@ -607,6 +630,7 @@ function setInputValue(input, value) {
 
 function anchorLabel(comment, pos) {
   if (!comment.anchor) return 'Whole slide';
+  if (pos?.pending) return `${comment.anchor.label || comment.anchor.selector} (on a later step)`;
   if (pos?.orphan) return `${comment.anchor.label || comment.anchor.selector} (element not found)`;
   if (comment.anchor.label) return comment.anchor.label;
   if (comment.anchor.selector) return comment.anchor.selector;

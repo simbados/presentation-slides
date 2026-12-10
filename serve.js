@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency dev server for the deck (Node >= 20, built-in modules only).
 //
-// It does three things:
+// It does four things:
 //   1. serves the deck as static files,
 //   2. stores presenter comments in ./comments.json (REST API under /api/comments),
 //   3. lets the presenter edit or delete agent comments in slide files (/api/agent-comments),
@@ -11,6 +11,10 @@
 //   node serve.js                      → http://127.0.0.1:8080
 //   PORT=3000 node serve.js
 //   HOST=0.0.0.0 node serve.js         → reachable from other machines (e.g. from a sandbox)
+//
+// Every response carries a Content-Security-Policy that only allows the deck's
+// own server: slides can't load scripts, styles, fonts, images or data from
+// other hosts (inline <script> and styles in slides still work).
 
 import http from 'node:http';
 import { promises as fsp, createReadStream, realpathSync, watch } from 'node:fs';
@@ -27,6 +31,38 @@ const HOST = process.env.HOST || '127.0.0.1';
 const COMMENTS_FILE = path.join(ROOT, 'comments.json');
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_TEXT_CHARS = 10_000;
+
+// Bound to this machine only? Then requests must also name this machine in
+// their Host header, which defeats DNS rebinding (a website pointing its own
+// domain at 127.0.0.1 to read or rewrite the deck).
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const LOOPBACK_ONLY = LOOPBACK_HOSTS.has(HOST) || HOST.startsWith('127.');
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+].join('; ');
+
+const SECURITY_HEADERS = {
+  'content-security-policy': CSP,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+};
+
+// Repo files the browser never needs. Served decks expose only the shells,
+// deck.json, engine/, slides/, theme/ and assets/ (and anything else you add).
+const PRIVATE_FILES = new Set(['serve.js', 'package.json', 'package-lock.json', 'comments.json']);
+const PRIVATE_DIRS = new Set(['tools', 'templates', 'docs', 'node_modules']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -94,13 +130,24 @@ function mutateComments(mutator) {
   const run = writeChain.then(async () => {
     const data = await readComments();
     const result = mutator(data);
-    const tmp = `${COMMENTS_FILE}.${process.pid}.${Date.now()}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(data, null, 2) + '\n');
-    await fsp.rename(tmp, COMMENTS_FILE);
+    await writeAtomic(COMMENTS_FILE, JSON.stringify(data, null, 2) + '\n');
     return result;
   });
   writeChain = run.catch(() => {});
   return run;
+}
+
+// Write to a temp file, then rename over the target, so readers never see a
+// half-written file. The temp file is removed if anything fails.
+async function writeAtomic(file, content) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fsp.writeFile(tmp, content);
+    await fsp.rename(tmp, file);
+  } catch (err) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 function cleanText(text) {
@@ -178,6 +225,11 @@ function editAgentComment(body, { remove = false } = {}) {
     }
     const source = await fsp.readFile(real, 'utf8');
     const aside = findCommentAsides(source)[index];
+    // Belt and braces: never write unless the match is a clean <aside …>…</aside>.
+    const openTag = aside && source.slice(aside.start, aside.innerStart);
+    if (aside && (!/^<aside\b[^]*>$/i.test(openTag) || /<aside\b/i.test(aside.inner) || (openTag.match(/"/g) || []).length % 2)) {
+      throw new HttpError(409, 'This comment uses markup the editor cannot safely rewrite. Edit the slide file instead.');
+    }
     if (!aside || aside.inner.trim() !== body.expected.trim()) {
       throw new HttpError(409, 'This comment changed in the slide file. Reload the page to get the latest version.');
     }
@@ -197,9 +249,7 @@ function editAgentComment(body, { remove = false } = {}) {
     }
 
     selfWrites.set(path.relative(ROOT, real).split(path.sep).join('/'), next);
-    const tmp = `${real}.${process.pid}.${Date.now()}.tmp`;
-    await fsp.writeFile(tmp, next);
-    await fsp.rename(tmp, real);
+    await writeAtomic(real, next);
     return { ok: true };
   });
   slideWriteChain = run.catch(() => {});
@@ -271,17 +321,24 @@ function handleEvents(req, res) {
   });
   res.write('retry: 1000\n\n');
   sseClients.add(res);
-  req.on('close', () => sseClients.delete(res));
+  const drop = () => sseClients.delete(res);
+  req.on('close', drop);
+  res.on('close', drop);
+  res.on('error', drop); // a client that vanished mid-write must not crash the server
+}
+
+function sendEvent(frame) {
+  for (const client of sseClients) {
+    if (client.writableEnded || client.destroyed) sseClients.delete(client);
+    else client.write(frame);
+  }
 }
 
 function broadcast(event, data) {
-  const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const client of sseClients) client.write(frame);
+  sendEvent(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-setInterval(() => {
-  for (const client of sseClients) client.write(': ping\n\n');
-}, 25_000).unref();
+setInterval(() => sendEvent(': ping\n\n'), 25_000).unref();
 
 function startWatcher() {
   const pending = new Set();
@@ -311,7 +368,7 @@ function startWatcher() {
       if (!filename) return;
       const file = filename.split(path.sep).join('/');
       const parts = file.split('/');
-      if (parts.some((p) => p.startsWith('.')) || parts[0] === 'node_modules' || file.endsWith('.tmp')) return;
+      if (parts.some((p) => p.startsWith('.')) || parts[0] === 'node_modules' || file.endsWith('.tmp') || file.endsWith('.lock')) return;
       pending.add(file);
       clearTimeout(timer);
       timer = setTimeout(flush, 150);
@@ -390,6 +447,13 @@ async function handleApi(req, res, url) {
   throw new HttpError(404, 'unknown API route');
 }
 
+// serve.js, tools/, top-level docs (*.md) and so on: not needed by the browser.
+function isPrivate(segments) {
+  if (!segments.length) return false;
+  if (PRIVATE_DIRS.has(segments[0])) return true;
+  return segments.length === 1 && (PRIVATE_FILES.has(segments[0]) || segments[0].toLowerCase().endsWith('.md'));
+}
+
 async function serveStatic(req, res, url) {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
 
@@ -404,6 +468,7 @@ async function serveStatic(req, res, url) {
   if (decoded.includes('\0') || segments.some((s) => s.startsWith('.') || s.includes('\\'))) {
     throw new HttpError(404, 'not found');
   }
+  if (isPrivate(segments)) throw new HttpError(404, 'not found');
 
   let file = path.join(ROOT, ...segments);
   let stat = await fsp.stat(file).catch(() => null);
@@ -416,7 +481,8 @@ async function serveStatic(req, res, url) {
   // Refuse symlinks that point outside the deck or into dot-directories (.git, .env, ...).
   const real = await fsp.realpath(file).catch(() => null);
   if (!real || !real.startsWith(ROOT + path.sep)) throw new HttpError(404, 'not found');
-  if (path.relative(ROOT, real).split(path.sep).some((s) => s.startsWith('.'))) throw new HttpError(404, 'not found');
+  const relParts = path.relative(ROOT, real).split(path.sep);
+  if (relParts.some((s) => s.startsWith('.')) || isPrivate(relParts)) throw new HttpError(404, 'not found');
 
   res.writeHead(200, {
     'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
@@ -431,9 +497,22 @@ async function serveStatic(req, res, url) {
   });
 }
 
+function hostAllowed(req) {
+  if (!LOOPBACK_ONLY) return true;
+  const host = (req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  return LOOPBACK_HOSTS.has(host);
+}
+
 const server = http.createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   try {
-    const url = new URL(req.url, 'http://localhost');
+    if (!hostAllowed(req)) throw new HttpError(421, 'unknown Host header; open the deck via localhost or 127.0.0.1');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      throw new HttpError(400, 'bad request URL');
+    }
     if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
     else await serveStatic(req, res, url);
   } catch (err) {

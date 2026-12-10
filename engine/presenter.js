@@ -22,6 +22,8 @@ async function main() {
   const $ = (id) => document.getElementById(id);
 
   const current = new Stage($('pv-current'), deck, { runScripts: true });
+  // The preview box takes the deck's own aspect ratio (not always 16:9).
+  $('pv-next').style.aspectRatio = `${deck.size.width} / ${deck.size.height}`;
   const preview = new Stage($('pv-next'), deck);
   const nav = new Navigator(deck.slides.length, (i) => current.stepCount(i));
 
@@ -103,9 +105,11 @@ async function main() {
     e.preventDefault();
   });
 
-  setInterval(() => {
+  const paintClock = () => {
     $('pv-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }, 1000);
+  };
+  paintClock();
+  setInterval(paintClock, 1000);
 }
 
 // Elapsed-time timer. Starts automatically on the first slide change.

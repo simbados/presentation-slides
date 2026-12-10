@@ -211,7 +211,7 @@
 .layout-quote cite,
 .layout-quote .attribution { font-style: normal; font-size: var(--fs-small); color: var(--color-muted); }
 
-/* Split: two halves, e.g. text + image. Use <div class="split"> children. */
+/* Split: two halves, e.g. text + image: <div class="split-text"> + <div class="split-media">. */
 .layout-split { padding: 0; flex-direction: row; gap: 0; }
 .layout-split > * { flex: 1; min-width: 0; }
 .layout-split > .split-text {

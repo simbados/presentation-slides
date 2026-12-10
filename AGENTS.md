@@ -33,7 +33,8 @@ comments.json ◄── comments the presenter adds in the browser
 ## Workflow
 
 1. Create a slide: `node tools/new-slide.js "Title" [--layout <name>] [--after slides/NN-x.html]`.
-   This copies `templates/slide.html` and registers the file in `deck.json`.
+   This copies `templates/slide.html` and registers the file in `deck.json`. It is
+   safe to run from several agents at the same time.
    Or copy the template yourself and add the path to `deck.json` `"slides"`.
 2. Write the content (contract below).
 3. Validate: `node tools/check.js`. Fix every error.
@@ -74,8 +75,14 @@ Make edits to it small (insert one line); do not rewrite the whole file.
   run once, in the audience and presenter windows. To react to the slide being
   shown, listen on the section: `slideenter`, `slideleave`, `slidestep`.
   Never load external libraries: the project has zero dependencies.
-- Images and fonts should be local files (in `assets/` or `theme/`) so the deck
-  works offline.
+- In scripts, find elements **inside your own slide**, not in the whole page:
+  `document.currentScript.closest('section.slide').querySelector('#pricing-chart')`.
+  (Use a plain `<script>`; `document.currentScript` is `null` in `type="module"`.)
+  The overview and the next-slide preview hold copies of every slide with the same ids.
+- **Nothing may load from another host.** The deck sends a Content-Security-Policy
+  that only allows its own files, so `https://…` images, fonts, stylesheets, scripts
+  and `fetch()` calls are blocked by the browser. Download what you need into
+  `assets/` or `theme/`. Links (`<a href="https://…">`) are fine.
 
 ## Layouts
 
@@ -162,4 +169,4 @@ selectors where possible, so **keep existing ids stable** when you edit a slide.
 - [ ] Each slide has one clear message, a `data-title`, and content that fits.
 - [ ] Ids are prefixed with the slide name; `data-for` targets exist.
 - [ ] Notes and comments give the presenter real context, not a copy of the slide text.
-- [ ] Brand colors come from tokens; assets are local.
+- [ ] Brand colors come from tokens; assets are local (no `https://` loads).

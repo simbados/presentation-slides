@@ -6,7 +6,8 @@
 //
 // Checks: deck.json shape, slide files exist and follow the slide contract,
 // duplicate ids, comment anchors (data-for="#id") point at real elements,
-// theme/logo files exist, comments.json is valid, slide files not in the deck.
+// theme/logo files exist, comments.json is valid, slide files not in the deck,
+// and nothing loads from another host (the deck's CSP blocks it in the browser).
 
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
@@ -19,15 +20,51 @@ const error = (where, msg) => errors.push(`${where}: ${msg}`);
 const warn = (where, msg) => warnings.push(`${where}: ${msg}`);
 
 const exists = (rel) => fsp.access(path.join(ROOT, rel)).then(() => true, () => false);
-const isRemote = (ref) => /^(https?:)?\/\//.test(ref) || ref.startsWith('data:');
+const isRemote = (ref) => /^(https?:)?\/\//i.test(ref);
+const REMOTE_HINT = 'the deck blocks other hosts; download the file into assets/ or theme/';
 
 function stripComments(html) {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
 // Code samples and scripts may contain id="…"/src="…" text that is not markup.
-function stripNonMarkup(html) {
-  return html.replace(/<(pre|code|script|style)\b[\s\S]*?<\/\1>/gi, '');
+// Their contents are emptied, but their opening tags (with id, src, …) stay.
+function emptyNonMarkup(html) {
+  return html.replace(/<(pre|code|script|style)\b([^>]*)>[\s\S]*?<\/\1\s*>/gi, '<$1$2></$1>');
+}
+
+function contentsOf(html, tag) {
+  return [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, 'gi'))].map((m) => m[1]);
+}
+
+// url(…) and @import references in CSS text.
+function cssRefs(css) {
+  const refs = [...css.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].map((m) => m[2]);
+  for (const m of css.matchAll(/@import\s+(['"])(.*?)\1/gi)) refs.push(m[2]);
+  return refs;
+}
+
+// Checks one URL used by the deck. Paths resolve against `base` (the deck root
+// for slides, the stylesheet's folder for theme CSS).
+//   checkRef('slides/x.html', 'assets/a.png')             → error if missing
+//   checkRef('slides/x.html', 'https://cdn.test/a.js')    → error (other host)
+//   checkRef('slides/x.html', 'https://x.test', { link: true }) → fine (a link)
+async function checkRef(where, ref, { base = '', link = false } = {}) {
+  ref = ref.trim();
+  if (!ref || ref.startsWith('#') || /^(mailto|tel):/i.test(ref)) return;
+  if (isRemote(ref)) {
+    if (!link) error(where, `loads ${ref} from another host: ${REMOTE_HINT}`);
+    return;
+  }
+  if (/^javascript:/i.test(ref)) return error(where, `javascript: URLs are not allowed (${ref})`);
+  if (/^[a-z][\w+.-]*:/i.test(ref)) return; // data:, blob: …
+  let rel = ref.split(/[?#]/)[0];
+  try {
+    rel = decodeURI(rel);
+  } catch {}
+  if (!rel) return;
+  const target = rel.startsWith('/') ? rel.slice(1) : path.posix.join(base, rel);
+  if (!(await exists(target))) error(where, `referenced file not found: ${ref} (paths are relative to ${base ? `${base}/` : 'the deck root'})`);
 }
 
 function idsIn(html) {
@@ -52,7 +89,7 @@ async function checkSlide(src, allIds) {
   if (/<(html|head|body)\b/i.test(html)) error(where, 'must be a fragment: remove <html>, <head> and <body>');
   if (!/data-title\s*=/.test(html)) warn(where, 'no data-title on the section (used in overview and presenter view)');
 
-  const markup = stripNonMarkup(html);
+  const markup = emptyNonMarkup(html);
   const ids = idsIn(markup);
   const seen = new Set();
   for (const id of ids) {
@@ -68,20 +105,44 @@ async function checkSlide(src, allIds) {
     else if (/^#[\w-]+$/.test(selector) && !seen.has(selector.slice(1))) error(where, `comment data-for="${selector}" matches no element id in this slide`);
   }
 
-  for (const m of markup.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#]+)["']/g)) {
-    const ref = m[1];
-    if (isRemote(ref) || ref.startsWith('mailto:')) {
-      if (/^(https?:)?\/\//.test(ref)) warn(where, `remote asset ${ref} will not load offline`);
-      continue;
+  // Every URL in the slide: attributes on any tag (links to other sites are
+  // fine, loading from them is not), inline styles and <style> blocks.
+  // Asset URLs resolve relative to the deck root (index.html), not the slide file.
+  const styles = contentsOf(html, 'style');
+  for (const m of markup.matchAll(/<([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    const tag = m[1].toLowerCase();
+    for (const a of m[2].matchAll(/\s([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) {
+      const name = a[1].toLowerCase();
+      const value = a[3];
+      if (name === 'style') styles.push(value);
+      else if (name === 'srcset') for (const part of value.split(',')) await checkRef(where, part.trim().split(/\s+/)[0]);
+      else if (['src', 'href', 'xlink:href', 'poster', 'data', 'action', 'formaction'].includes(name)) {
+        await checkRef(where, value, { link: tag === 'a' && name.endsWith('href') });
+      }
     }
-    // Asset URLs resolve relative to the deck root (index.html), not the slide file.
-    if (!(await exists(ref.split('?')[0]))) error(where, `referenced file not found: ${ref} (paths are relative to the deck root)`);
+  }
+  for (const css of styles) for (const ref of cssRefs(css)) await checkRef(where, ref);
+
+  for (const script of contentsOf(html, 'script')) {
+    const remote = script.match(/\b(?:https?:)?\/\/[\w.-]+\.[a-z]{2,}[^\s'"`)]*/i);
+    if (remote) warn(where, `script mentions ${remote[0]}: requests to other hosts are blocked by the deck`);
   }
 
-  if (/style\s*=\s*["'][^"']*font-size\s*:\s*(\d+)px/.test(html)) {
-    const sizes = [...html.matchAll(/font-size\s*:\s*(\d+)px/g)].map((m) => Number(m[1]));
-    if (sizes.some((s) => s < 20)) warn(where, 'font-size below 20px is unreadable on a 1920×1080 slide');
+  // Same threshold as AGENTS.md. Text inside <pre>/<code> doesn't count.
+  const sizes = [...[markup, ...styles].join('\n').matchAll(/font-size\s*:\s*(\d+)px/g)].map((m) => Number(m[1]));
+  if (sizes.some((s) => s < 24)) warn(where, 'font-size below 24px is hard to read when projected (1920×1080 canvas)');
+}
+
+// Theme stylesheets: remote @import/url() are errors, local ones must exist.
+async function checkThemeCss(file) {
+  let css;
+  try {
+    css = await fsp.readFile(path.join(ROOT, file), 'utf8');
+  } catch {
+    return;
   }
+  css = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const ref of cssRefs(css)) await checkRef(file, ref, { base: path.posix.dirname(file) });
 }
 
 async function main() {
@@ -108,11 +169,14 @@ async function main() {
       error('deck.json', '"theme" must be a path or a list of paths');
       continue;
     }
-    if (!isRemote(t) && !(await exists(t))) error('deck.json', `theme file not found: ${t}`);
+    if (isRemote(t)) error('deck.json', `theme ${t} is on another host: ${REMOTE_HINT}`);
+    else if (!(await exists(t))) error('deck.json', `theme file not found: ${t}`);
+    else await checkThemeCss(t);
   }
   const logo = deck.branding?.logo;
   if (logo && typeof logo !== 'string') error('deck.json', 'branding.logo must be a path');
-  else if (logo && !isRemote(logo) && !(await exists(logo))) error('deck.json', `branding.logo not found: ${logo}`);
+  else if (logo && isRemote(logo)) error('deck.json', `branding.logo ${logo} is on another host: ${REMOTE_HINT}`);
+  else if (logo && !logo.startsWith('data:') && !(await exists(logo))) error('deck.json', `branding.logo not found: ${logo}`);
 
   const allIds = new Map();
   for (const src of slides.filter((s) => typeof s === 'string')) await checkSlide(src, allIds);

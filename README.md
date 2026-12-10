@@ -30,6 +30,18 @@ Opening `index.html` directly from disk doesn't work: slides are loaded with
 `PORT=3000 node serve.js` changes the port. `HOST=0.0.0.0 node serve.js` makes the
 deck reachable from other machines.
 
+The server only answers requests addressed to `localhost`/`127.0.0.1` unless you set
+`HOST` (this stops other websites from reaching it through DNS tricks). It doesn't
+serve repo files such as `serve.js`, `tools/`, `templates/`, `docs/` or `*.md`.
+
+### No external hosts
+
+The deck only loads its own files. The server sends a Content-Security-Policy (also
+set in `index.html` and `presenter.html`) that blocks scripts, styles, fonts, images
+and requests from any other host, while inline `<script>` in slides keeps working.
+`node tools/check.js` reports remote URLs in slides, theme CSS and `deck.json` as
+errors.
+
 ## Starting a new presentation
 
 1. Edit `deck.json`: set the `title`, `branding.footer` and `branding.logo`.
