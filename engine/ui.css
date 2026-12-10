@@ -156,6 +156,12 @@ body.blackout .stage { visibility: hidden; }
   resize: vertical;
 }
 .comment-input:focus { outline: 2px solid var(--ui-accent); border-color: transparent; }
+.comment-input.rich { min-height: 96px; max-height: 320px; overflow-y: auto; line-height: 1.45; overflow-wrap: anywhere; }
+.comment-input.rich :is(p, ul, ol) { margin: 0 0 6px; }
+.comment-input.rich a { color: var(--ui-accent); }
+.comment-input.rich:empty::before { content: attr(data-placeholder); color: var(--ui-muted); }
+.comment-hint { margin-top: 6px; font-size: 12px; color: var(--ui-muted); }
+.comment-text[title] { cursor: text; }
 
 /* Markers live inside the scaled canvas, so sizes are in slide pixels. */
 .comment-markers { display: none; }

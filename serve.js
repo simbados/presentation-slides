@@ -4,7 +4,8 @@
 // It does three things:
 //   1. serves the deck as static files,
 //   2. stores presenter comments in ./comments.json (REST API under /api/comments),
-//   3. pushes live-reload events (Server-Sent Events on /api/events) when files change.
+//   3. lets the presenter edit or delete agent comments in slide files (/api/agent-comments),
+//   4. pushes live-reload events (Server-Sent Events on /api/events) when files change.
 //
 // Usage:
 //   node serve.js                      → http://127.0.0.1:8080
@@ -17,6 +18,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { findCommentAsides, isSafeCommentHtml } from './engine/comment-source.js';
 
 // Resolved so symlinked checkouts (e.g. macOS /tmp → /private/tmp) compare correctly with realpath().
 const ROOT = realpathSync(path.dirname(fileURLToPath(import.meta.url)));
@@ -138,6 +140,73 @@ function cleanAnchor(anchor) {
 }
 
 // ---------------------------------------------------------------------------
+// Agent comments in slide files
+// ---------------------------------------------------------------------------
+
+// Slide files this server wrote, with the content it wrote. The watcher uses it
+// to tell "only a comment changed" (refresh comments) from a real edit (reload).
+const selfWrites = new Map();
+let slideWriteChain = Promise.resolve();
+
+// Rewrites or removes <aside class="comment"> number `index` in a slide file.
+// `expected` is that aside's inner source as the browser last saw it; if the
+// file has changed since, the request fails with 409 instead of editing the
+// wrong comment.
+//
+// Usage:
+//   await editAgentComment({ slide: 'slides/02-x.html', index: 0, expected: 'Old', html: 'New' });
+//   await editAgentComment({ slide: 'slides/02-x.html', index: 0, expected: 'Old' }, { remove: true });
+function editAgentComment(body, { remove = false } = {}) {
+  const slide = cleanSlide(body.slide);
+  const index = body.index;
+  if (!Number.isInteger(index) || index < 0) throw new HttpError(400, 'index must be a non-negative integer');
+  if (typeof body.expected !== 'string') throw new HttpError(400, 'expected must be a string');
+  let html = null;
+  if (!remove) {
+    html = cleanText(body.html);
+    if (!isSafeCommentHtml(html)) throw new HttpError(400, 'html may only contain p, br, em, strong, code, a[href], ul, ol, li');
+  }
+
+  const run = slideWriteChain.then(async () => {
+    const deck = JSON.parse(await fsp.readFile(path.join(ROOT, 'deck.json'), 'utf8'));
+    const listed = (Array.isArray(deck?.slides) ? deck.slides : []).map((s) => (typeof s === 'string' ? s : s?.src));
+    if (!listed.includes(slide)) throw new HttpError(404, 'slide is not in deck.json');
+
+    const real = await fsp.realpath(path.join(ROOT, slide)).catch(() => null);
+    if (!real || !real.startsWith(ROOT + path.sep) || path.relative(ROOT, real).split(path.sep).some((p) => p.startsWith('.'))) {
+      throw new HttpError(404, 'slide file not found');
+    }
+    const source = await fsp.readFile(real, 'utf8');
+    const aside = findCommentAsides(source)[index];
+    if (!aside || aside.inner.trim() !== body.expected.trim()) {
+      throw new HttpError(409, 'This comment changed in the slide file. Reload the page to get the latest version.');
+    }
+
+    let next;
+    if (remove) {
+      // Drop the whole line when the aside is alone on it.
+      const lineStart = source.lastIndexOf('\n', aside.start - 1) + 1;
+      const rest = source.slice(aside.end).match(/^[ \t]*(\r?\n|$)/);
+      const alone = !source.slice(lineStart, aside.start).trim() && rest;
+      next = alone ? source.slice(0, lineStart) + source.slice(aside.end + rest[0].length) : source.slice(0, aside.start) + source.slice(aside.end);
+    } else {
+      // Keep the whitespace around the text so the file's indentation stays.
+      const lead = aside.inner.match(/^\s*/)[0];
+      const trail = aside.inner.trim() ? aside.inner.match(/\s*$/)[0] : '';
+      next = source.slice(0, aside.innerStart) + lead + html + trail + source.slice(aside.innerEnd);
+    }
+
+    selfWrites.set(path.relative(ROOT, real).split(path.sep).join('/'), next);
+    const tmp = `${real}.${process.pid}.${Date.now()}.tmp`;
+    await fsp.writeFile(tmp, next);
+    await fsp.rename(tmp, real);
+    return { ok: true };
+  });
+  slideWriteChain = run.catch(() => {});
+  return run;
+}
+
+// ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
 
@@ -217,11 +286,25 @@ setInterval(() => {
 function startWatcher() {
   const pending = new Set();
   let timer = null;
-  const flush = () => {
+  const flush = async () => {
     const files = [...pending];
     pending.clear();
-    const onlyComments = files.every((f) => f === 'comments.json');
-    broadcast(onlyComments ? 'comments' : 'reload', { files });
+    // Slide files this server just rewrote (comment edits) only need their
+    // comments refreshed, not a full reload that would reset the presenter's timer.
+    const slideComments = [];
+    const other = [];
+    for (const file of files) {
+      const written = selfWrites.get(file);
+      const current = written == null ? null : await fsp.readFile(path.join(ROOT, file), 'utf8').catch(() => null);
+      if (written != null && current === written) slideComments.push(file);
+      else {
+        selfWrites.delete(file);
+        other.push(file);
+      }
+    }
+    if (other.some((f) => f !== 'comments.json')) return broadcast('reload', { files });
+    if (other.length) broadcast('comments', { files: other });
+    if (slideComments.length) broadcast('slide-comments', { files: slideComments });
   };
   try {
     const watcher = watch(ROOT, { recursive: true }, (_event, filename) => {
@@ -295,6 +378,13 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true });
     }
     throw new HttpError(405, 'method not allowed');
+  }
+
+  if (pathname === '/api/agent-comments') {
+    if (req.method !== 'PATCH' && req.method !== 'DELETE') throw new HttpError(405, 'method not allowed');
+    assertWritable(req, true);
+    const body = await readJsonBody(req);
+    return sendJson(res, 200, await editAgentComment(body, { remove: req.method === 'DELETE' }));
   }
 
   throw new HttpError(404, 'unknown API route');

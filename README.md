@@ -65,14 +65,16 @@ current slide has, how many are shown, and where the next click goes.
 ## Comments
 
 - **Agent comments** live in the slide file as `<aside class="comment" data-for="#id">`.
-  They are read-only in the UI; edit the slide file to change them.
+  Double-click one (or press **Edit**) to change it, with bold, italics and links kept;
+  saving rewrites that `<aside>` in the slide file. **Delete** removes it from the file.
+  Other open windows update without reloading.
 - **Your comments**: press `C`, then **+ Comment on element** and click anything
   on the slide, or **+ Comment on slide**. They are saved to `comments.json`
-  (commit it to keep them).
+  (commit it to keep them). Double-click one to edit it.
 - Comments only appear in the presenter view, or in the audience view after
   pressing `C`. They never appear in the PDF.
 - If an element you commented on is removed, the marker falls back to its last
-  known position and the comment is flagged *element moved*.
+  known position and the comment is flagged *element not found*.
 
 ## Branding
 

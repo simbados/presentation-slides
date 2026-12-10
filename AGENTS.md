@@ -131,6 +131,10 @@ them as a well-prepared colleague would:
   `data-for="#some-id"`. Give that element an `id` (or a `data-anchor`). Without
   `data-for`, the comment applies to the whole slide.
 - Comment HTML may use `<em>`, `<strong>`, `<code>`, `<a>`, `<ul>`.
+- The presenter can **edit or delete your comments in the browser**. The server then
+  rewrites that `<aside class="comment">` in the slide file (its inner HTML only;
+  `data-for` stays). Treat their wording as final: don't revert it or re-add a comment
+  they deleted.
 - Notes and comments never appear on the audience screen or in the PDF.
 
 ## Presenter comments (`comments.json`)

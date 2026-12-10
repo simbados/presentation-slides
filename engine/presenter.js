@@ -2,7 +2,7 @@
 // next-step preview, speaker notes, comments, clock and timer.
 // Stays in sync with the audience window via BroadcastChannel.
 
-import { loadDeck } from './deck.js';
+import { loadDeck, refreshAgentComments } from './deck.js';
 import { Stage } from './stage.js';
 import { Navigator } from './nav.js';
 import { CommentStore, CommentLayer } from './comments.js';
@@ -29,7 +29,10 @@ async function main() {
   const comments = new CommentLayer({ stage: current, deck, store, panel: $('pv-comments') });
   comments.setVisible(true);
   store.load();
-  connectLive({ onComments: () => store.load() });
+  connectLive({
+    onComments: () => store.load(),
+    onSlideComments: (files) => refreshAgentComments(deck, files).then(() => comments.render()),
+  });
 
   const timer = createTimer($('pv-timer'), $('pv-timer-toggle'), $('pv-timer-reset'));
 

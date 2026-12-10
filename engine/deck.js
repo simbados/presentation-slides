@@ -18,6 +18,7 @@ const DEFAULTS = {
   branding: { logo: null, footer: '', slideNumbers: true },
 };
 
+import { findCommentAsides } from './comment-source.js';
 export async function loadDeck(manifestUrl = 'deck.json') {
   let res;
   try {
@@ -123,13 +124,21 @@ export function parseSlide(html, src, index) {
     .filter(Boolean)
     .join('\n');
 
-  const agentComments = [...section.querySelectorAll('aside.comment')].map((node, i) => {
+  // `raw` is the comment's exact source text; the server needs it to edit the
+  // file safely. If the DOM and the source scan disagree (unusual markup), the
+  // comments stay read-only rather than risk editing the wrong one.
+  const nodes = [...section.querySelectorAll('aside.comment')];
+  const sources = findCommentAsides(html);
+  const editable = sources.length === nodes.length;
+  const agentComments = nodes.map((node, i) => {
     node.remove();
     const selector = node.dataset.for?.trim();
     return {
       id: `agent:${src}:${i}`,
       source: 'agent',
       slide: src,
+      index: i,
+      raw: editable ? sources[i].inner : null,
       anchor: selector ? { selector } : null,
       html: node.innerHTML.trim(),
     };
@@ -139,6 +148,24 @@ export function parseSlide(html, src, index) {
   const title = section.dataset.title || section.querySelector('h1, h2, h3')?.textContent.trim() || src;
 
   return { src, index, title, template: section, notes, agentComments };
+}
+
+// Re-reads the agent comments of the given slide files after the presenter
+// edited one (the slides themselves did not change, so nothing is re-rendered).
+//
+// Usage: await refreshAgentComments(deck, ['slides/02-workflow.html']);
+export async function refreshAgentComments(deck, files) {
+  await Promise.all(
+    deck.slides
+      .filter((slide) => files.includes(slide.src))
+      .map(async (slide) => {
+        try {
+          const res = await fetch(slide.src, { cache: 'no-store' });
+          if (!res.ok) return;
+          slide.agentComments = parseSlide(await res.text(), slide.src, slide.index).agentComments;
+        } catch {}
+      }),
+  );
 }
 
 function errorSlide(src, index, message) {

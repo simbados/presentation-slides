@@ -2,8 +2,10 @@
 //
 // Two sources are merged per slide:
 //   - agent comments:     <aside class="comment" data-for="#chart">…</aside> in the slide file
-//                         (read-only in the UI, edit the slide file to change them)
+//                         (editing one in the UI makes serve.js rewrite that <aside>)
 //   - presenter comments: added in the browser and stored in comments.json by serve.js
+//
+// Double-click a comment's text (or press Edit) to edit it.
 //
 // A comment anchor is { selector?, x?, y?, label? }:
 //   selector → CSS selector resolved inside the slide <section> (preferred)
@@ -15,6 +17,9 @@
 //   await store.load();
 //   const layer = new CommentLayer({ stage, deck, store, panel: document.querySelector('#panel') });
 //   layer.setVisible(true);
+
+import { isSafeHref } from './comment-source.js';
+import { refreshAgentComments } from './deck.js';
 
 const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'kbd', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr', 'tspan']);
 
@@ -63,6 +68,15 @@ export class CommentStore extends EventTarget {
     await this.request('DELETE', `${this.endpoint}/${encodeURIComponent(id)}`);
     this.comments = this.comments.filter((c) => c.id !== id);
     this.emit();
+  }
+
+  // Agent comments live in slide files; the server rewrites the <aside>.
+  async updateAgent(comment, html) {
+    await this.request('PATCH', 'api/agent-comments', { slide: comment.slide, index: comment.index, expected: comment.raw, html });
+  }
+
+  async removeAgent(comment) {
+    await this.request('DELETE', 'api/agent-comments', { slide: comment.slide, index: comment.index, expected: comment.raw });
   }
 
   async request(method, url, body) {
@@ -279,7 +293,7 @@ export class CommentLayer {
     // Preserve text being typed if the panel re-renders (e.g. another window
     // saved) — but only into the same editor it was typed in.
     const typing = panel.querySelector('.comment-input');
-    const typed = typing ? { owner: typing.dataset.owner, value: typing.value } : null;
+    const typed = typing ? { owner: typing.dataset.owner, value: inputValue(typing) } : null;
     panel.replaceChildren();
     const slide = this.slide;
 
@@ -309,7 +323,7 @@ export class CommentLayer {
     if (!comments.length && !this.draft) list.append(el('li', 'comments-empty', 'No comments on this slide.'));
     panel.append(list);
     const input = panel.querySelector('.comment-input');
-    if (input && typed && input.dataset.owner === typed.owner) input.value = typed.value;
+    if (input && typed && input.dataset.owner === typed.owner) setInputValue(input, typed.value);
   }
 
   renderItem(comment) {
@@ -329,21 +343,30 @@ export class CommentLayer {
     item.append(meta);
 
     const body = el('div', 'comment-text');
-    if (comment.source === 'agent') body.innerHTML = comment.html; // trusted: comes from the deck's own slide files
+    // Agent HTML is from the deck's own slide files; edits made in the browser
+    // are limited to a few safe tags by serve.js (isSafeCommentHtml).
+    if (comment.source === 'agent') body.innerHTML = comment.html;
     else body.textContent = comment.text;
     item.append(body);
 
-    if (this.editable && comment.source === 'presenter' && this.store.available) {
+    const isAgent = comment.source === 'agent';
+    if (this.editable && this.store.available && (!isAgent || comment.raw != null)) {
+      const edit = () => {
+        this.editingId = comment.id;
+        this.draft = null;
+        this.renderPanel();
+      };
+      body.title = 'Double-click to edit';
+      body.addEventListener('dblclick', (e) => {
+        if (!e.target.closest('a')) edit();
+      });
       const actions = el('div', 'comment-item-actions');
       actions.append(
-        button('Edit', () => {
-          this.editingId = comment.id;
-          this.draft = null;
-          this.renderPanel();
-        }),
+        button('Edit', edit),
         button('Delete', async () => {
-          if (!confirm('Delete this comment?')) return;
-          await this.guard(() => this.store.remove(comment.id));
+          const question = isAgent ? `Delete this agent comment from ${comment.slide}?` : 'Delete this comment?';
+          if (!confirm(question)) return;
+          await this.guard(() => (isAgent ? this.removeAgent(comment) : this.store.remove(comment.id)));
         }),
       );
       item.append(actions);
@@ -364,22 +387,38 @@ export class CommentLayer {
     const isNew = !comment.id;
     if (comment.anchor) item.append(el('div', 'comment-meta', anchorLabel(comment, this.positionFor(comment))));
 
-    const textarea = document.createElement('textarea');
-    textarea.className = 'comment-input';
-    textarea.rows = 4;
-    textarea.placeholder = 'Context for the presenter… (Ctrl+Enter to save)';
-    textarea.value = comment.text || '';
+    // Agent comments are HTML (bold, italics, code, links, lists), so they get
+    // a rich-text editor; presenter comments are plain text.
+    const isAgent = comment.source === 'agent';
+    let textarea;
+    if (isAgent) {
+      textarea = el('div', 'comment-input rich');
+      textarea.contentEditable = 'true';
+      textarea.setAttribute('role', 'textbox');
+      textarea.setAttribute('aria-multiline', 'true');
+      textarea.dataset.placeholder = 'Ctrl+B bold · Ctrl+I italic · Ctrl+Enter save';
+      textarea.innerHTML = comment.html; // trusted, see renderItem
+    } else {
+      textarea = document.createElement('textarea');
+      textarea.className = 'comment-input';
+      textarea.rows = 4;
+      textarea.placeholder = 'Context for the presenter… (Ctrl+Enter to save)';
+      textarea.value = comment.text || '';
+    }
     textarea.dataset.owner = isNew ? 'draft' : comment.id;
 
     let saving = false;
     const save = async () => {
-      const text = textarea.value.trim();
+      const text = isAgent ? cleanCommentHtml(textarea) : textarea.value.trim();
       if (!text || saving) return;
       saving = true;
       saveBtn.disabled = true;
       const ok = await this.guard(async () => {
         if (isNew) await this.store.add({ slide: this.slide.src, anchor: comment.anchor, text });
-        else await this.store.update(comment.id, { text });
+        else if (isAgent) {
+          await this.store.updateAgent(comment, text);
+          await refreshAgentComments(this.deck, [comment.slide]);
+        } else await this.store.update(comment.id, { text });
       });
       saving = false;
       saveBtn.disabled = false;
@@ -405,8 +444,23 @@ export class CommentLayer {
     saveBtn.classList.add('primary');
     actions.append(saveBtn, button('Cancel', cancel));
     item.append(textarea, actions);
-    requestAnimationFrame(() => textarea.focus());
+    if (isAgent) item.append(el('div', 'comment-hint', `Saved into ${comment.slide}`));
+    requestAnimationFrame(() => {
+      textarea.focus();
+      if (isAgent) {
+        // Put the caret at the end of the existing text.
+        getSelection()?.selectAllChildren(textarea);
+        getSelection()?.collapseToEnd();
+      }
+    });
     return item;
+  }
+
+  async removeAgent(comment) {
+    await this.store.removeAgent(comment);
+    await refreshAgentComments(this.deck, [comment.slide]);
+    if (this.selectedId === comment.id) this.selectedId = null;
+    this.render();
   }
 
   openDraft(anchor) {
@@ -502,6 +556,53 @@ export class CommentLayer {
       this.stopPick();
     }
   }
+}
+
+// Turns the rich-text editor's content into the small HTML subset that serve.js
+// accepts: p, br, em, strong, code, a[href], ul, ol, li. Other tags are
+// unwrapped (their text is kept); all attributes except a safe href are dropped.
+//
+// Usage: cleanCommentHtml(editorDiv) → 'Ask about <strong>Q3</strong>'  ('' if empty)
+const CLEAN_TAGS = { P: 'p', DIV: 'p', BR: 'br', EM: 'em', I: 'em', STRONG: 'strong', B: 'strong', CODE: 'code', A: 'a', UL: 'ul', OL: 'ol', LI: 'li' };
+
+export function cleanCommentHtml(root) {
+  const out = document.createElement('div');
+  const copy = (from, to) => {
+    for (const node of from.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) to.append(node.data);
+      else if (node.nodeType === Node.ELEMENT_NODE) {
+        const tag = CLEAN_TAGS[node.tagName];
+        if (!tag) {
+          copy(node, to);
+          continue;
+        }
+        const clean = document.createElement(tag);
+        if (tag === 'a') {
+          const href = node.getAttribute('href');
+          if (!isSafeHref(href)) {
+            copy(node, to);
+            continue;
+          }
+          clean.setAttribute('href', href);
+        }
+        if (tag !== 'br') copy(node, clean);
+        to.append(clean);
+      }
+    }
+  };
+  copy(root, out);
+  // Editors leave trailing <br> and empty paragraphs behind.
+  while (out.lastChild && (out.lastChild.nodeName === 'BR' || (out.lastChild.nodeName === 'P' && !out.lastChild.textContent.trim()))) out.lastChild.remove();
+  return out.textContent.trim() ? out.innerHTML.trim() : '';
+}
+
+function inputValue(input) {
+  return input.isContentEditable ? input.innerHTML : input.value;
+}
+
+function setInputValue(input, value) {
+  if (input.isContentEditable) input.innerHTML = value; // the same editor's own content
+  else input.value = value;
 }
 
 function anchorLabel(comment, pos) {

@@ -1,7 +1,7 @@
 // Audience view (index.html): the slides as the audience sees them.
 // Comments are hidden by default; press C to show them while rehearsing.
 
-import { loadDeck } from './deck.js';
+import { loadDeck, refreshAgentComments } from './deck.js';
 import { Stage } from './stage.js';
 import { Navigator } from './nav.js';
 import { CommentStore, CommentLayer } from './comments.js';
@@ -38,7 +38,10 @@ async function main() {
   const store = new CommentStore();
   const comments = new CommentLayer({ stage, deck, store, panel: document.getElementById('comments-panel') });
   store.load();
-  connectLive({ onComments: () => store.load() });
+  connectLive({
+    onComments: () => store.load(),
+    onSlideComments: (files) => refreshAgentComments(deck, files).then(() => comments.render()),
+  });
 
   const overview = new Overview(deck, (i) => nav.goto(i, 0));
   const help = buildHelp();
