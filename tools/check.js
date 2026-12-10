@@ -49,7 +49,7 @@ function cssRefs(css) {
 //   checkRef('slides/x.html', 'assets/a.png')             → error if missing
 //   checkRef('slides/x.html', 'https://cdn.test/a.js')    → error (other host)
 //   checkRef('slides/x.html', 'https://x.test', { link: true }) → fine (a link)
-async function checkRef(where, ref, { base = '', link = false } = {}) {
+async function checkRef(where, ref, { base = '', link = false, tag = '' } = {}) {
   ref = ref.trim();
   if (!ref || ref.startsWith('#') || /^(mailto|tel):/i.test(ref)) return;
   if (isRemote(ref)) {
@@ -57,6 +57,10 @@ async function checkRef(where, ref, { base = '', link = false } = {}) {
     return;
   }
   if (/^javascript:/i.test(ref)) return error(where, `javascript: URLs are not allowed (${ref})`);
+  // The deck's CSP only allows data: for images, fonts and media.
+  if (/^data:/i.test(ref) && ['script', 'iframe', 'frame', 'object', 'embed'].includes(tag)) {
+    return error(where, `<${tag}> can't load a data: URL (blocked by the deck); use a file in assets/`);
+  }
   if (/^[a-z][\w+.-]*:/i.test(ref)) return; // data:, blob: …
   let rel = ref.split(/[?#]/)[0];
   try {
@@ -64,6 +68,10 @@ async function checkRef(where, ref, { base = '', link = false } = {}) {
   } catch {}
   if (!rel) return;
   const target = rel.startsWith('/') ? rel.slice(1) : path.posix.join(base, rel);
+  const abs = path.resolve(ROOT, target);
+  if (abs !== ROOT && !abs.startsWith(ROOT + path.sep)) {
+    return error(where, `${ref} points outside the deck folder; the server won't serve it`);
+  }
   if (!(await exists(target))) error(where, `referenced file not found: ${ref} (paths are relative to ${base ? `${base}/` : 'the deck root'})`);
 }
 
@@ -111,25 +119,30 @@ async function checkSlide(src, allIds) {
   const styles = contentsOf(html, 'style');
   for (const m of markup.matchAll(/<([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
     const tag = m[1].toLowerCase();
-    for (const a of m[2].matchAll(/\s([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) {
+    // Attribute values may be double-quoted, single-quoted or unquoted (src=a.png).
+    for (const a of m[2].matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
       const name = a[1].toLowerCase();
-      const value = a[3];
+      const value = a[2] ?? a[3] ?? a[4];
       if (name === 'style') styles.push(value);
       else if (name === 'srcset') for (const part of value.split(',')) await checkRef(where, part.trim().split(/\s+/)[0]);
       else if (['src', 'href', 'xlink:href', 'poster', 'data', 'action', 'formaction'].includes(name)) {
-        await checkRef(where, value, { link: tag === 'a' && name.endsWith('href') });
+        await checkRef(where, value, { link: tag === 'a' && name.endsWith('href'), tag });
       }
     }
   }
-  for (const css of styles) for (const ref of cssRefs(css)) await checkRef(where, ref);
+  // CSS comments may hold old, unused url(…)s: ignore them.
+  const cleanStyles = styles.map((css) => css.replace(/\/\*[\s\S]*?\*\//g, ''));
+  for (const css of cleanStyles) for (const ref of cssRefs(css)) await checkRef(where, ref);
 
+  // URLs in script code: http(s)://… (also localhost and IPs) and
+  // protocol-relative '//host/…' inside a string (not a // comment).
   for (const script of contentsOf(html, 'script')) {
-    const remote = script.match(/\b(?:https?:)?\/\/[\w.-]+\.[a-z]{2,}[^\s'"`)]*/i);
-    if (remote) warn(where, `script mentions ${remote[0]}: requests to other hosts are blocked by the deck`);
+    const urls = script.matchAll(/\bhttps?:\/\/[\w.-]+(?::\d+)?[^\s'"`)]*|(?<=['"`])\/\/[\w-][\w.-]*[^\s'"`)]*/gi);
+    for (const url of new Set([...urls].map((m) => m[0]))) warn(where, `script mentions ${url}: requests to other hosts are blocked by the deck`);
   }
 
   // Same threshold as AGENTS.md. Text inside <pre>/<code> doesn't count.
-  const sizes = [...[markup, ...styles].join('\n').matchAll(/font-size\s*:\s*(\d+)px/g)].map((m) => Number(m[1]));
+  const sizes = [...[markup, ...cleanStyles].join('\n').matchAll(/font-size\s*:\s*(\d+)px/g)].map((m) => Number(m[1]));
   if (sizes.some((s) => s < 24)) warn(where, 'font-size below 24px is hard to read when projected (1920×1080 canvas)');
 }
 

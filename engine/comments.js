@@ -182,7 +182,10 @@ export class CommentLayer {
         this.selectedId = null;
         this.render();
       } else {
+        // Same slide, e.g. a step was revealed: markers move and labels such as
+        // "(on a later step)" change, but open editors must stay untouched.
         this.renderMarkers();
+        this.updateAnchorLabels();
       }
     });
     store.addEventListener('change', () => this.render());
@@ -280,6 +283,20 @@ export class CommentLayer {
 
   // Updates the highlight in place. Rebuilding the panel here would replace
   // the element under the pointer between the two clicks of a double-click.
+  // Refreshes each panel item's anchor label and orphan flag in place.
+  updateAnchorLabels() {
+    if (!this.panel || !this.visible) return;
+    const byId = new Map(this.commentsForCurrent().map((c) => [c.id, c]));
+    for (const item of this.panel.querySelectorAll('.comment-item[data-comment-id]')) {
+      const comment = byId.get(item.dataset.commentId);
+      const label = item.querySelector('.comment-anchor');
+      if (!comment || !label) continue;
+      const pos = this.positionFor(comment);
+      label.textContent = anchorLabel(comment, pos);
+      item.classList.toggle('orphan', Boolean(pos?.orphan));
+    }
+  }
+
   select(id) {
     this.selectedId = this.selectedId === id ? null : id;
     const nodes = [...this.markers.children, ...(this.panel?.querySelectorAll('.comment-item[data-comment-id]') || [])];

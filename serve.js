@@ -450,10 +450,12 @@ async function handleApi(req, res, url) {
 }
 
 // serve.js, tools/, top-level docs (*.md) and so on: not needed by the browser.
+// Compared in lower case: on case-insensitive disks (macOS) /Serve.js is serve.js.
 function isPrivate(segments) {
   if (!segments.length) return false;
-  if (PRIVATE_DIRS.has(segments[0])) return true;
-  return segments.length === 1 && (PRIVATE_FILES.has(segments[0]) || segments[0].toLowerCase().endsWith('.md'));
+  const first = segments[0].toLowerCase();
+  if (PRIVATE_DIRS.has(first)) return true;
+  return segments.length === 1 && (PRIVATE_FILES.has(first) || first.endsWith('.md'));
 }
 
 async function serveStatic(req, res, url) {
@@ -502,7 +504,7 @@ async function serveStatic(req, res, url) {
 function hostAllowed(req) {
   if (!LOOPBACK_ONLY) return true;
   const host = (req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
-  return LOOPBACK_HOSTS.has(host);
+  return LOOPBACK_HOSTS.has(host) || host === HOST.toLowerCase(); // e.g. HOST=127.0.0.2
 }
 
 const server = http.createServer(async (req, res) => {
