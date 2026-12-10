@@ -1,3 +1,6 @@
+# Presenter comments belong to a presentation, not the skeleton.
+# In a real deck, remove this line to commit your comments.
+comments.json
 *.tmp
 *.lock
 .DS_Store

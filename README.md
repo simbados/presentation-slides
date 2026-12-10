@@ -82,7 +82,8 @@ current slide has, how many are shown, and where the next click goes.
   Other open windows update without reloading.
 - **Your comments**: press `C`, then **+ Comment on element** and click anything
   on the slide, or **+ Comment on slide**. They are saved to `comments.json`
-  (commit it to keep them). Double-click one to edit it.
+  (the skeleton's `.gitignore` excludes it; remove that line in a real
+  presentation to commit your comments). Double-click one to edit it.
 - Comments only appear in the presenter view, or in the audience view after
   pressing `C`. They never appear in the PDF.
 - If an element you commented on is removed, the marker falls back to its last
