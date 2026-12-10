@@ -14,6 +14,7 @@
   --ui-agent: #b07cff;
   --ui-presenter: #ffb547;
   --ui-danger: #ff6b6b;
+  --ui-success: #3ecf8e;
   --ui-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color-scheme: dark;
 }
@@ -325,6 +326,40 @@ body.blackout .stage { visibility: hidden; }
 .pv-notes.empty { color: var(--ui-muted); font-size: 15px; }
 .pv-notes :is(p, ul, ol) { margin: 0 0 12px; }
 .pv-comments { border-left: 0; }
+
+/* Step indicator: one segment per click on the current slide. */
+.pv-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-left: 3px solid var(--ui-presenter);
+  border-radius: 6px;
+}
+.pv-steps.done { border-left-color: var(--ui-success); }
+.pv-steps.none { border-left-color: var(--ui-border); }
+.pv-steps-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pv-steps-count { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pv-steps.done .pv-steps-count { color: var(--ui-success); }
+.pv-steps.none .pv-steps-count { color: var(--ui-muted); font-weight: 400; }
+.pv-steps-bar { display: flex; gap: 5px; }
+.pv-step {
+  flex: 1;
+  min-width: 4px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--ui-panel-2);
+  box-shadow: inset 0 0 0 1px var(--ui-border);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.pv-step.shown { background: var(--ui-accent); box-shadow: none; }
+.pv-steps.done .pv-step.shown { background: var(--ui-success); }
+.pv-step.next { box-shadow: inset 0 0 0 2px var(--ui-presenter); animation: pv-step-pulse 1.4s ease-in-out infinite; }
+@keyframes pv-step-pulse { 50% { background: color-mix(in srgb, var(--ui-presenter) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .pv-step.next { animation: none; } }
+.pv-steps-hint { font-size: 13px; color: var(--ui-muted); }
 
 .pv-splitter { position: relative; cursor: col-resize; touch-action: none; outline: none; }
 .pv-splitter::before {

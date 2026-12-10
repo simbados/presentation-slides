@@ -59,6 +59,8 @@ Clickers that send PageUp and PageDown work out of the box.
 
 In the presenter view, drag the lines between the three columns to resize them
 (your browser remembers the sizes). Double-click a line to reset it.
+The *Steps* box at the bottom of the middle column shows how many reveals the
+current slide has, how many are shown, and where the next click goes.
 
 ## Comments
 

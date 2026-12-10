@@ -52,6 +52,7 @@ async function main() {
     if (slide.notes) notes.innerHTML = slide.notes; // trusted: from the deck's own slide files
     else notes.textContent = 'No speaker notes for this slide.';
     notes.classList.toggle('empty', !slide.notes);
+    renderSteps($('pv-steps'), steps, nav.step, nav.index < deck.slides.length - 1 ? nav.index + 2 : null);
   }
 
   render();
@@ -147,6 +148,40 @@ function createTimer(display, toggleBtn, resetBtn) {
   setInterval(paint, 500);
   paint();
   return api;
+}
+
+// Step indicator at the bottom of the middle column: one segment per click on
+// this slide, so the presenter sees how many reveals are left.
+//
+// Usage: renderSteps(box, 5, 2, 3) → ■■□□□ "2 of 5 shown · next click reveals step 3"
+function renderSteps(box, total, shown, nextSlideNumber) {
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  };
+  const done = total > 0 && shown >= total;
+  box.classList.toggle('none', total === 0);
+  box.classList.toggle('done', done);
+
+  const head = make('div', 'pv-steps-head');
+  head.append(make('span', 'pv-label', 'Steps'), make('span', 'pv-steps-count', total ? `${shown} of ${total} shown` : 'none'));
+
+  const bar = make('div', 'pv-steps-bar');
+  for (let i = 1; i <= total; i++) {
+    const state = i <= shown ? 'shown' : i === shown + 1 ? 'next' : 'pending';
+    bar.append(make('span', `pv-step ${state}`));
+  }
+
+  const after = nextSlideNumber ? `next click goes to slide ${nextSlideNumber}` : 'end of deck';
+  const hint = !total
+    ? `No steps on this slide · ${after}`
+    : done
+      ? `All shown · ${after}`
+      : `Next click reveals step ${shown + 1} · ${total - shown} left`;
+
+  box.replaceChildren(head, ...(total ? [bar] : []), make('div', 'pv-steps-hint', hint));
 }
 
 main();
