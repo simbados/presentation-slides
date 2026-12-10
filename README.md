@@ -57,6 +57,9 @@ deck reachable from other machines.
 
 Clickers that send PageUp and PageDown work out of the box.
 
+In the presenter view, drag the lines between the three columns to resize them
+(your browser remembers the sizes). Double-click a line to reset it.
+
 ## Comments
 
 - **Agent comments** live in the slide file as `<aside class="comment" data-for="#id">`.

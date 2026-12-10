@@ -8,6 +8,7 @@ import { Navigator } from './nav.js';
 import { CommentStore, CommentLayer } from './comments.js';
 import { connectLive } from './live.js';
 import { isTyping, showFatal } from './ui.js';
+import { setupColumnResize } from './resize.js';
 
 async function main() {
   let deck;
@@ -58,6 +59,8 @@ async function main() {
     if (!e.detail?.sync) timer.autoStart();
     render();
   });
+
+  setupColumnResize(document.querySelector('.pv-main'));
 
   $('pv-prev').addEventListener('click', () => nav.prev());
   $('pv-next-btn').addEventListener('click', () => nav.next());
